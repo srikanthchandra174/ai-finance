@@ -31,6 +31,11 @@ public class CalculationConfig {
     }
 
     @Bean
+    GoalCalculator goalCalculator() {
+        return new GoalCalculator();
+    }
+
+    @Bean
     EmergencyFundCalculator emergencyFundCalculator() {
         return new EmergencyFundCalculator();
     }

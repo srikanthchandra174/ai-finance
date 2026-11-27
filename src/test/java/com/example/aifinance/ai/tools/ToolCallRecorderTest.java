@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import com.example.aifinance.calculation.EmergencyFundCalculator;
+import com.example.aifinance.calculation.GoalCalculator;
 import com.example.aifinance.calculation.LoanCalculator;
 import com.example.aifinance.calculation.LumpsumCalculator;
 import com.example.aifinance.calculation.RetirementCalculator;
@@ -62,7 +63,7 @@ class ToolCallRecorderTest {
 
     private static FinanceTools tools() {
         return new FinanceTools(mock(ProfileService.class), new SipCalculator(), new LumpsumCalculator(),
-                new LoanCalculator(), new RetirementCalculator(), new EmergencyFundCalculator(), null,
+                new LoanCalculator(), new RetirementCalculator(), new GoalCalculator(), new EmergencyFundCalculator(), null,
                 new PendingChanges());
     }
 

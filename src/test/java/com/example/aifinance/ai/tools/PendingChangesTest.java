@@ -13,6 +13,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.aifinance.calculation.EmergencyFundCalculator;
+import com.example.aifinance.calculation.GoalCalculator;
 import com.example.aifinance.calculation.LoanCalculator;
 import com.example.aifinance.calculation.LumpsumCalculator;
 import com.example.aifinance.calculation.RetirementCalculator;
@@ -58,7 +59,7 @@ class PendingChangesTest {
         });
         pending = new PendingChanges();
         tools = new FinanceTools(profile, new SipCalculator(), new LumpsumCalculator(), new LoanCalculator(),
-                new RetirementCalculator(), new EmergencyFundCalculator(),
+                new RetirementCalculator(), new GoalCalculator(), new EmergencyFundCalculator(),
                 Validation.buildDefaultValidatorFactory().getValidator(), pending);
     }
 

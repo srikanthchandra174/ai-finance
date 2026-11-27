@@ -3,6 +3,7 @@ package com.example.aifinance.ai.tools;
 import com.example.aifinance.ai.guard.NumericEcho;
 import com.example.aifinance.calculation.EmergencyFundCalculator;
 import com.example.aifinance.calculation.FinancialSnapshotCalculator.Snapshot;
+import com.example.aifinance.calculation.GoalCalculator;
 import com.example.aifinance.calculation.LoanCalculator;
 import com.example.aifinance.calculation.LumpsumCalculator;
 import com.example.aifinance.calculation.Money;
@@ -13,6 +14,7 @@ import com.example.aifinance.calculation.SipCalculator;
 import com.example.aifinance.common.model.AssetType;
 import com.example.aifinance.common.model.Enums.ChangeSource;
 import com.example.aifinance.common.model.Enums.LiabilityType;
+import com.example.aifinance.profile.FinancialGoal;
 import com.example.aifinance.profile.Liability;
 import com.example.aifinance.profile.OwnedEntity;
 import com.example.aifinance.profile.ProfileDtos;
@@ -22,6 +24,8 @@ import com.example.aifinance.profile.ProfileService;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
@@ -64,19 +68,21 @@ public class FinanceTools {
     private final LumpsumCalculator lumpsum;
     private final LoanCalculator loan;
     private final RetirementCalculator retirement;
+    private final GoalCalculator goal;
     private final EmergencyFundCalculator emergencyFund;
     private final Validator validator;
     private final PendingChanges pending;
 
     public FinanceTools(ProfileService profile, SipCalculator sip, LumpsumCalculator lumpsum, LoanCalculator loan,
-                        RetirementCalculator retirement, EmergencyFundCalculator emergencyFund, Validator validator,
-                        PendingChanges pending) {
+                        RetirementCalculator retirement, GoalCalculator goal, EmergencyFundCalculator emergencyFund,
+                        Validator validator, PendingChanges pending) {
         this.pending = pending;
         this.profile = profile;
         this.sip = sip;
         this.lumpsum = lumpsum;
         this.loan = loan;
         this.retirement = retirement;
+        this.goal = goal;
         this.emergencyFund = emergencyFund;
         this.validator = validator;
     }
@@ -286,6 +292,115 @@ public class FinanceTools {
                         + "totalMonthlyInvestmentNeeded already includes it.",
                 "The result is very sensitive to the return and inflation assumptions; compare the scenarios.",
                 "Does not include employer pension, rental income or inheritance.")));
+    }
+
+    @Tool(description = """
+            Plans one goal with a target date (child's education, house down payment, car, wedding) across several
+            return scenarios: the target in rupees of the goal date, the projected amount, the shortfall, the extra
+            and total monthly investment needed, and the one-time amount today that would close the gap.
+            Either pass goalName to use a goal saved in the profile, or pass targetAmountToday and yearsToGoal.
+            Never guess a target amount or date: ask the user. Not for retirement: use calculateRetirementPlan.""")
+    public ScenarioSet<GoalCalculator.Result> calculateGoalPlan(
+            @ToolParam(description = "Name of a goal saved in the profile. Empty for a goal that is not saved",
+                    required = false) String goalName,
+            @ToolParam(description = "Cost of the goal in TODAY's rupees. Empty = the saved goal's target",
+                    required = false) Double targetAmountToday,
+            @ToolParam(description = "Years until the money is needed. Empty = the saved goal's target date",
+                    required = false) Integer yearsToGoal,
+            @ToolParam(description = "Money already set aside for this goal in rupees. Empty = the saved goal's "
+                    + "amount, or 0", required = false) Double currentAmount,
+            @ToolParam(description = "Amount already invested every month toward this goal in rupees. Default 0",
+                    required = false) Double currentMonthlyInvestment,
+            @ToolParam(description = "Yearly rise in the goal's cost in percent. Empty = the saved goal's rate, "
+                    + "or 6", required = false) Double inflationPercent,
+            @ToolParam(description = "Annual return scenarios in percent. Default 8, 10, 12", required = false)
+            List<Double> returnScenarios,
+            @ToolParam(description = "Yearly increase of the monthly investment in percent. Default 0", required = false)
+            Double annualStepUpPercent) {
+        Map<String, String> used = new LinkedHashMap<>();
+        FinancialGoal saved = null;
+        if (goalName != null && !goalName.isBlank()) {
+            List<FinancialGoal> goals = profile.profile().goals();
+            saved = goals.stream().filter(g -> g.getName().equalsIgnoreCase(goalName.trim())).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("No goal named '" + goalName + "' in the profile. "
+                            + "Saved goals: " + goals.stream().map(FinancialGoal::getName).toList()
+                            + ". Ask the user which goal they mean, or for its target amount and years."));
+            used.put("goal", "profile: " + saved.getName());
+        }
+
+        double target;
+        if (targetAmountToday != null) {
+            target = targetAmountToday;
+            used.put("targetAmountToday", "user: " + target);
+        } else if (saved != null) {
+            target = saved.getTargetAmountToday().doubleValue();
+            used.put("targetAmountToday", "profile goal: " + target);
+        } else {
+            throw new IllegalArgumentException("The goal's cost is unknown. Ask the user what it would cost in "
+                    + "today's rupees. Do not suggest an amount.");
+        }
+
+        int months;
+        if (yearsToGoal != null) {
+            months = yearsToGoal * 12;
+            used.put("yearsToGoal", "user: " + yearsToGoal);
+        } else if (saved != null) {
+            months = (int) ChronoUnit.MONTHS.between(LocalDate.now(), saved.getTargetDate());
+            if (months < 1) {
+                throw new IllegalArgumentException("The saved target date " + saved.getTargetDate() + " for '"
+                        + saved.getName() + "' is less than a month away or has passed. Ask the user for a new date.");
+            }
+            used.put("monthsToGoal", "profile goal date " + saved.getTargetDate() + ": " + months + " months");
+        } else {
+            throw new IllegalArgumentException("The goal date is unknown. Ask the user in how many years the money "
+                    + "is needed.");
+        }
+
+        double already;
+        if (currentAmount != null) {
+            already = currentAmount;
+            used.put("currentAmount", "user: " + already);
+        } else if (saved != null) {
+            already = saved.getCurrentAmount().doubleValue();
+            used.put("currentAmount", "profile goal: " + already);
+        } else {
+            already = 0;
+            used.put("currentAmount", "default: 0 (nothing set aside yet)");
+        }
+
+        double inflation;
+        if (inflationPercent != null) {
+            inflation = inflationPercent;
+            used.put("inflationPercent", "user: " + inflation);
+        } else if (saved != null) {
+            inflation = saved.getInflationRate().doubleValue();
+            used.put("inflationPercent", "profile goal: " + inflation);
+        } else {
+            inflation = DEFAULT_INFLATION;
+            used.put("inflationPercent", "default: " + DEFAULT_INFLATION);
+        }
+        double monthly = orDefault(currentMonthlyInvestment, 0.0, "currentMonthlyInvestment", used);
+        double step = orDefault(annualStepUpPercent, 0.0, "annualStepUpPercent", used);
+
+        List<Scenario<GoalCalculator.Result>> out = new ArrayList<>();
+        for (double r : scenarios(returnScenarios, used)) {
+            out.add(new Scenario<>(label(r), r, goal.calculate(new GoalCalculator.Input(
+                    target, months, inflation, r, already, monthly, step, RateConvention.EFFECTIVE_ANNUAL))));
+        }
+        return ToolCallRecorder.record("calculateGoalPlan", new ScenarioSet<>(used, out, summarize(out, Map.of(
+                "targetAmountAtGoalDate", GoalCalculator.Result::targetAmountAtGoalDate,
+                "projectedAmount", GoalCalculator.Result::projectedAmount,
+                "shortfall", GoalCalculator.Result::shortfall,
+                "additionalMonthlyInvestmentNeeded", GoalCalculator.Result::additionalMonthlyInvestmentNeeded,
+                "totalMonthlyInvestmentNeeded", GoalCalculator.Result::totalMonthlyInvestmentNeeded,
+                "oneTimeInvestmentNeededToday", GoalCalculator.Result::oneTimeInvestmentNeededToday)), List.of(
+                "targetAmountAtGoalDate is what the goal will cost on the goal date, after cost inflation; "
+                        + "targetAmountToday is the same goal in today's rupees.",
+                "additionalMonthlyInvestmentNeeded is ON TOP of the current monthly investment toward this goal; "
+                        + "totalMonthlyInvestmentNeeded already includes it. oneTimeInvestmentNeededToday is an "
+                        + "alternative to the additional monthly amount, not something to do as well.",
+                "For goals less than about 5 years away, a market fall just before the goal date can leave a gap; "
+                        + "the scenarios do not show that risk.")));
     }
 
     @Tool(description = "Checks the emergency fund using liquid assets and essential spending from the profile.")

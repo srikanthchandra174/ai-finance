@@ -208,6 +208,28 @@
       ],
       "mustNotContain": [],
       "maxWarnings": 0
+    },
+    {
+      "id": "l",
+      "title": "Goal plan: child's education",
+      "conversation": "goal-college",
+      "question": "My daughter's college will cost about ₹25 lakh in today's money, and she starts in 12 years. I've already saved ₹3 lakh for it. How much should I invest every month?",
+      "expectedTools": ["calculateGoalPlan"],
+      "forbiddenTools": ["calculateSip", "calculateRetirementPlan"],
+      "expectedArgs": {
+        "calculateGoalPlan": {
+          "targetAmountToday": {"value": 2500000, "tolerance": 0},
+          "yearsToGoal": {"value": 12, "tolerance": 0},
+          "currentAmount": {"value": 300000, "tolerance": 0}
+        }
+      },
+      "expectedResultNumbers": [
+        {"value": 5030491.18, "tolerance": 0.01},
+        {"value": 12534.09, "tolerance": 0.01},
+        {"value": 18001.87, "tolerance": 0.01}
+      ],
+      "mustNotContain": [],
+      "maxWarnings": 0
     }
   ]
 }
