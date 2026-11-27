@@ -3,6 +3,7 @@ package com.example.aifinance.chatbot;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.example.aifinance.ai.tools.PendingChanges;
 import com.example.aifinance.chatbot.ChatController.HistoryMessage;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -16,7 +17,8 @@ import org.springframework.ai.chat.messages.UserMessage;
 class ChatHistoryTest {
 
     private final ChatMemory memory = MessageWindowChatMemory.builder().maxMessages(20).build();
-    private final ChatController controller = new ChatController(null, null, null, memory);
+    private final PendingChanges pending = new PendingChanges();
+    private final ChatController controller = new ChatController(null, null, pending, memory);
 
     @Test
     void returnsUserMessagesAndRepliesInOrder() {
@@ -43,5 +45,19 @@ class ChatHistoryTest {
         memory.add("c3", List.of(new UserMessage("only in c3")));
         assertTrue(controller.history("someone-else").isEmpty());
         assertEquals(1, controller.history("c3").size());
+    }
+
+    @Test
+    void deleteRemovesOnlyThatConversation() {
+        memory.add("keep", List.of(new UserMessage("keep me")));
+        memory.add("gone", List.of(new UserMessage("I have 10 lakh in HDFC"), new AssistantMessage("Saved.")));
+        pending.beginTurn("gone", "I have 10 lakh in HDFC");
+
+        controller.delete("gone");
+
+        assertTrue(controller.history("gone").isEmpty());
+        assertEquals(1, controller.history("keep").size());
+        // Nothing is held for it any more: the next turn starts a fresh conversation without error.
+        pending.beginTurn("gone", "yes");
     }
 }

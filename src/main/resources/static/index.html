@@ -35,7 +35,8 @@
 <body>
 <main>
   <header><h1>Finance Companion</h1>
-    <nav><button type="button" class="link" id="new-chat">New chat</button><a href="/logout">Log out</a></nav>
+    <nav><button type="button" class="link" id="new-chat">New chat</button>
+      <button type="button" class="link" id="delete-chat">Delete this chat</button><a href="/logout">Log out</a></nav>
   </header>
   <div id="log"></div>
   <form id="f">
@@ -76,11 +77,28 @@
     }
   }
 
-  document.getElementById('new-chat').addEventListener('click', () => {
+  function startNewChat() {
     conversationId = crypto.randomUUID();
     localStorage.setItem(ID_KEY, conversationId);
     log.replaceChildren();
     input.focus();
+  }
+
+  document.getElementById('new-chat').addEventListener('click', startNewChat);
+
+  // Deletes the stored messages of this conversation on the server (your saved profile is not affected).
+  document.getElementById('delete-chat').addEventListener('click', async () => {
+    if (!confirm('Delete this conversation for good? Your saved financial profile is not affected.')) return;
+    try {
+      if (!csrf) await loadCsrf();
+      const r = await fetch('/api/chat/' + encodeURIComponent(conversationId), {
+        method: 'DELETE', credentials: 'same-origin', headers: { [csrf.headerName]: csrf.token }
+      });
+      if (!r.ok) throw new Error('Request failed (' + r.status + ')');
+      startNewChat();
+    } catch (err) {
+      add('bot', 'Could not delete this chat: ' + err.message);
+    }
   });
 
   async function loadCsrf() {

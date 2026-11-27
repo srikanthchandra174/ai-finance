@@ -35,7 +35,7 @@ the consistent one when your return assumption comes from historical fund CAGRs.
 
 ## Verification status (read this)
 
-- **Builds and runs.** `mvn verify` passes (116 unit tests). End-to-end chat with tool calling works against
+- **Builds and runs.** `mvn verify` passes (120 unit tests). End-to-end chat with tool calling works against
   DeepSeek (`deepseek-chat`): tool results are recorded per request, shown in the UI, and checked by the
   number checker.
 - **Calculation engine + number checker: verified.** Expected values come from an independent closed-form
@@ -116,8 +116,9 @@ produced on its own. If you see a warning, trust the Java numbers, not the sente
 - Your profile data **is sent to the LLM provider** when tools return it. Check the provider's data-retention
   terms, or use Ollama for full locality at the cost of answer quality.
 - Chat text (your messages and the replies, last 20 per conversation) is stored in the `spring_ai_chat_memory`
-  table, so it may contain amounts you typed. "New chat" starts a fresh conversation but does not delete the
-  old one; to clear stored history, run `TRUNCATE spring_ai_chat_memory;` in the `finai` database.
+  table, so it may contain amounts you typed. "Delete this chat" removes the current conversation for good;
+  "New chat" keeps the old one. Conversations with no activity for 90 days are deleted automatically
+  (`FINAI_CHAT_RETENTION_DAYS` in `.env`; 0 keeps them forever). Your financial profile is never deleted by this.
 - Test with fake numbers first. For real numbers, consider a separate login password and keep `.env` out of
   any cloud-synced folder.
 

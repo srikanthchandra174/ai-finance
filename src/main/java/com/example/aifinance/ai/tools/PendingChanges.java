@@ -199,6 +199,11 @@ public class PendingChanges {
         return stranded;
     }
 
+    /** Drops everything held for a deleted conversation, including changes waiting for confirmation. */
+    public synchronized void forget(String conversationId) {
+        conversations.remove(conversationId);
+    }
+
     synchronized int discard(String conversationId) {
         Conversation c = conversation(conversationId);
         int n = c.pending.size();

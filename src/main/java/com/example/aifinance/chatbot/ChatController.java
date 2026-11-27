@@ -14,10 +14,13 @@ import java.util.Map;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.messages.MessageType;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -69,6 +72,18 @@ public class ChatController {
                 .filter(m -> m.getText() != null && !m.getText().isBlank())
                 .map(m -> new HistoryMessage(m.getMessageType() == MessageType.USER ? "user" : "assistant", m.getText()))
                 .toList();
+    }
+
+    /**
+     * Deletes a conversation for good: its stored messages, any change still waiting for a yes, and the number
+     * checker's record of it. Financial data in the profile is not touched.
+     */
+    @DeleteMapping("/api/chat/{conversationId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable @Size(max = 64) @Pattern(regexp = "[A-Za-z0-9-]+") String conversationId) {
+        chatMemory.clear(conversationId);
+        pendingChanges.forget(conversationId);
+        evidence.forget(conversationId);
     }
 
     @PostMapping("/api/chat")

@@ -39,6 +39,10 @@ finai:
   owner:
     username: ${FINAI_OWNER_USERNAME:owner}
     password: ${FINAI_OWNER_PASSWORD}
+  chat:
+    # Stored conversations with no activity for this many days are deleted (daily and at startup).
+    # 0 keeps them forever. Only chat text is deleted, never the financial profile.
+    retention-days: ${FINAI_CHAT_RETENTION_DAYS:90}
 
 logging:
   level:

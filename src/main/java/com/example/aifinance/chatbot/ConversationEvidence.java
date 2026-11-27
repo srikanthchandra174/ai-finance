@@ -34,6 +34,10 @@ class ConversationEvidence {
         return d == null ? List.of() : List.copyOf(d);
     }
 
+    synchronized void forget(String conversationId) {
+        turns.remove(conversationId);
+    }
+
     synchronized void add(String conversationId, Turn turn) {
         Deque<Turn> d = turns.computeIfAbsent(conversationId, k -> new ArrayDeque<>());
         d.addLast(turn);
