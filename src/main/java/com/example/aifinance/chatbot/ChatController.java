@@ -13,6 +13,9 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.messages.MessageType;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
@@ -34,16 +37,38 @@ public class ChatController {
     public record ChatResponse(String reply, List<ToolCall> calculations, List<String> warnings) {
     }
 
+    /** One earlier message, for redrawing a conversation after a reload or restart. role is "user" or "assistant". */
+    public record HistoryMessage(String role, String text) {
+    }
+
     private final ChatClient chatClient;
     private final NumberConsistencyChecker checker;
     private final ConversationEvidence evidence = new ConversationEvidence();
 
     private final PendingChanges pendingChanges;
+    private final ChatMemory chatMemory;
 
-    public ChatController(ChatClient chatClient, NumberConsistencyChecker checker, PendingChanges pendingChanges) {
+    public ChatController(ChatClient chatClient, NumberConsistencyChecker checker, PendingChanges pendingChanges,
+                          ChatMemory chatMemory) {
         this.chatClient = chatClient;
         this.checker = checker;
         this.pendingChanges = pendingChanges;
+        this.chatMemory = chatMemory;
+    }
+
+    /**
+     * The stored messages of a conversation (the last 20), so the chat page can show them again. Only the user's
+     * messages and the replies: tool calls and their results are not part of chat memory. Old replies are shown
+     * as history; calculation cards and warnings are not re-checked for them.
+     */
+    @GetMapping("/api/chat/{conversationId}/history")
+    public List<HistoryMessage> history(
+            @PathVariable @Size(max = 64) @Pattern(regexp = "[A-Za-z0-9-]+") String conversationId) {
+        return chatMemory.get(conversationId).stream()
+                .filter(m -> m.getMessageType() == MessageType.USER || m.getMessageType() == MessageType.ASSISTANT)
+                .filter(m -> m.getText() != null && !m.getText().isBlank())
+                .map(m -> new HistoryMessage(m.getMessageType() == MessageType.USER ? "user" : "assistant", m.getText()))
+                .toList();
     }
 
     @PostMapping("/api/chat")

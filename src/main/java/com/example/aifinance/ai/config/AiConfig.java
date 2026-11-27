@@ -9,10 +9,13 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.memory.ChatMemory;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
+import org.springframework.ai.chat.memory.repository.jdbc.JdbcChatMemoryRepository;
+import org.springframework.ai.chat.memory.repository.jdbc.PostgresChatMemoryRepositoryDialect;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.Resource;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * Provider-agnostic AI wiring. The code depends only on ChatClient; which model sits behind it
@@ -20,7 +23,8 @@ import org.springframework.core.io.Resource;
  *
  * <p>Three kinds of memory, kept separate on purpose:
  * <ol>
- *   <li>Conversation memory: the last few messages (this class, in-memory window).</li>
+ *   <li>Conversation memory: the last 20 messages per conversation, stored in PostgreSQL
+ *       ({@code spring_ai_chat_memory}) so a conversation survives a restart.</li>
  *   <li>Financial memory: the PostgreSQL profile, reached only through tools. The model never
  *       "remembers" a balance from chat history; it reads the current value.</li>
  *   <li>Knowledge memory (RAG over pgvector): Phase 3. Not built yet.</li>
@@ -29,11 +33,22 @@ import org.springframework.core.io.Resource;
 @Configuration
 public class AiConfig {
 
+    /** Must match the window ConversationEvidence uses for the number checker (10 turns = 20 messages). */
+    public static final int CHAT_MEMORY_MESSAGES = 20;
+
     @Bean
-    ChatMemory chatMemory() {
-        // In-memory: history is lost on restart. Acceptable for Phase 1 because the important state
-        // (your finances) lives in PostgreSQL, not in the chat history.
-        return MessageWindowChatMemory.builder().maxMessages(20).build();
+    ChatMemory chatMemory(JdbcTemplate jdbcTemplate) {
+        // Kept in PostgreSQL so a conversation survives a restart. The window still applies: only the last
+        // 20 messages are kept per conversation. Pending saves are NOT kept (PendingChanges is in memory),
+        // so a "yes" after a restart can never apply a change proposed before it.
+        var repository = JdbcChatMemoryRepository.builder()
+                .jdbcTemplate(jdbcTemplate)
+                .dialect(new PostgresChatMemoryRepositoryDialect())
+                .build();
+        return MessageWindowChatMemory.builder()
+                .chatMemoryRepository(repository)
+                .maxMessages(CHAT_MEMORY_MESSAGES)
+                .build();
     }
 
     @Bean

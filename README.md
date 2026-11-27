@@ -35,7 +35,7 @@ the consistent one when your return assumption comes from historical fund CAGRs.
 
 ## Verification status (read this)
 
-- **Builds and runs.** `mvn verify` passes (99 unit tests). End-to-end chat with tool calling works against
+- **Builds and runs.** `mvn verify` passes (102 unit tests). End-to-end chat with tool calling works against
   DeepSeek (`deepseek-chat`): tool results are recorded per request, shown in the UI, and checked by the
   number checker.
 - **Calculation engine + number checker: verified.** Expected values come from an independent closed-form
@@ -61,7 +61,7 @@ the consistent one when your return assumption comes from historical fund CAGRs.
 | Calculators are plain Java, wired in `CalculationConfig` | Testable without Spring; reusable | `@Service` classes | — |
 | Derived values (net worth, required SIP) are never stored | Can't go stale | Store and refresh | — |
 | OpenAI starter for every provider | One code path; Gemini/Ollama/DeepSeek expose OpenAI-compatible APIs | Provider-specific starters | Switch to the Anthropic starter for Claude |
-| In-memory chat window (20 messages) | Your real state is in PostgreSQL, not chat history | JDBC chat memory | Phase 2 |
+| Chat window (last 20 messages) stored in PostgreSQL | Conversations survive a restart; your real financial state is still read from the profile tables, never from chat history | In-memory window (lost on restart) | Done (Phase 2) |
 | Form login + session + CSRF on | Nothing secret in JavaScript; single owner | JWT / OAuth | Only if you add mobile clients |
 | Plain HTML chat page | Phase 1 is about correct answers, not UI | React | **Do not build the React dashboard yet** (Phase 5) |
 | No Redis | Nothing to cache yet; calculations take microseconds | Redis | **Do not add yet** |
@@ -113,13 +113,16 @@ produced on its own. If you see a warning, trust the Java numbers, not the sente
 - Request bodies, SQL parameters and prompts are not logged (log levels pinned in `application.yml`).
 - Your profile data **is sent to the LLM provider** when tools return it. Check the provider's data-retention
   terms, or use Ollama for full locality at the cost of answer quality.
+- Chat text (your messages and the replies, last 20 per conversation) is stored in the `spring_ai_chat_memory`
+  table, so it may contain amounts you typed. "New chat" starts a fresh conversation but does not delete the
+  old one; to clear stored history, run `TRUNCATE spring_ai_chat_memory;` in the `finai` database.
 - Test with fake numbers first. For real numbers, consider a separate login password and keep `.env` out of
   any cloud-synced folder.
 
 ## Roadmap
 
-- **Phase 2**: JDBC chat memory, conversation summarisation, scenario comparison tool (A vs B vs C).
-  Already done: goal planning tool (`calculateGoalPlan`: education, house, car; works on a saved goal or on
+- **Phase 2**: conversation summarisation, scenario comparison tool (A vs B vs C).
+  Already done: chat history across restarts (PostgreSQL, "New chat" button on the page), goal planning tool (`calculateGoalPlan`: education, house, car; works on a saved goal or on
   values from the chat) and golden chat tests asserting which tool was called with which arguments.
 - **Phase 3**: RAG over official sources (Income Tax Dept, EPFO, PFRDA, SEBI investor education, RBI) with
   `source`, `source_date` and `effective_date` on every chunk.

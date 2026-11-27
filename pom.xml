@@ -85,6 +85,13 @@
             <artifactId>spring-ai-starter-model-openai</artifactId>
         </dependency>
 
+        <!-- Chat history in PostgreSQL. The plain module, not the starter: Flyway creates the table
+             (V2__chat_memory.sql) and AiConfig builds the repository, so nothing auto-initialises schema. -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-model-chat-memory-repository-jdbc</artifactId>
+        </dependency>
+
         <!-- Tests -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

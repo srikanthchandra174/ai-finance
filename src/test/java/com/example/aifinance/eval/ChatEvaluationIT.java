@@ -319,7 +319,8 @@ class ChatEvaluationIT {
 
     /** Empty profile, same owner row (OwnerAccount caches its id). */
     private void wipeProfile() {
-        jdbc.execute("TRUNCATE income, expense, asset, liability, insurance_policy, financial_goal, profile_change_log");
+        jdbc.execute("TRUNCATE income, expense, asset, liability, insurance_policy, financial_goal, profile_change_log, "
+                + "spring_ai_chat_memory");
         jdbc.update("UPDATE app_user SET display_name = NULL, date_of_birth = NULL, dependents = 0, risk_profile = NULL");
     }
 
