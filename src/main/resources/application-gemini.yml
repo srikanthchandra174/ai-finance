@@ -1,0 +1,6 @@
+# Google Gemini through its OpenAI-compatible endpoint.
+# Verify the URL against Google's current docs; it has changed before.
+spring:
+  ai:
+    openai:
+      base-url: https://generativelanguage.googleapis.com/v1beta/openai/

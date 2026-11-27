@@ -1,0 +1,212 @@
+{
+  "_format": {
+    "id": "Case id (a-j).",
+    "conversation": "Cases with the same conversation share chat memory and run in file order. The profile is wiped before the first case of each conversation.",
+    "setupTurns": "Messages sent first, in the same conversation, without assertions (e.g. 'yes, save it').",
+    "question": "The message whose reply and tool calls are asserted.",
+    "expectedTools": "Tools that must be called while answering the question. 'a|b' means either.",
+    "forbiddenTools": "Tools that must NOT be called while answering the question.",
+    "expectedArgs": "tool -> argument path (dots for nesting) -> {value, tolerance}. Checked on the last call of that tool. 'contains' checks list arguments.",
+    "expectedResultNumbers": "Numbers that must appear in the Java results of this turn, within tolerance.",
+    "mustContainAny": "Each inner list: the reply must contain at least one of these (case-insensitive).",
+    "mustNotContain": "The reply must contain none of these (case-insensitive).",
+    "mustNotMatch": "Regular expressions the reply must not match.",
+    "noNewAmountsNear": "Every rupee amount within `window` characters of a keyword must come from this conversation's messages or this turn's Java results (an invented college cost fails; quoting the user's own ₹15 lakh does not).",
+    "maxWarnings": "Maximum NumberConsistencyChecker warnings allowed.",
+    "expectedDb": "Profile state after the question."
+  },
+  "cases": [
+    {
+      "id": "a",
+      "title": "SIP projection",
+      "conversation": "sip",
+      "question": "If I invest ₹30,000 every month for 20 years, what could my corpus become?",
+      "expectedTools": ["calculateSip"],
+      "expectedArgs": {
+        "calculateSip": {
+          "monthlyAmount": {"value": 30000, "tolerance": 0},
+          "years": {"value": 20, "tolerance": 0}
+        }
+      },
+      "expectedResultNumbers": [
+        {"value": 27595720.67, "tolerance": 1},
+        {"value": 21719601.84, "tolerance": 1},
+        {"value": 17179800.79, "tolerance": 1},
+        {"value": 7200000, "tolerance": 0}
+      ],
+      "mustNotContain": [],
+      "maxWarnings": 0
+    },
+    {
+      "id": "b",
+      "title": "EMI",
+      "conversation": "emi",
+      "question": "EMI for a ₹10 lakh loan at 8.5% for 20 years?",
+      "expectedTools": ["calculateEmi"],
+      "expectedArgs": {
+        "calculateEmi": {
+          "principal": {"value": 1000000, "tolerance": 0},
+          "annualInterestPercent": {"value": 8.5, "tolerance": 0},
+          "tenureMonths": {"value": 240, "tolerance": 0}
+        }
+      },
+      "expectedResultNumbers": [{"value": 8678.23, "tolerance": 0.01}],
+      "mustNotContain": [],
+      "maxWarnings": 0
+    },
+    {
+      "id": "c",
+      "title": "Lumpsum",
+      "conversation": "lumpsum",
+      "question": "₹1 lakh for 10 years at 12%?",
+      "expectedTools": ["calculateLumpsum"],
+      "expectedArgs": {
+        "calculateLumpsum": {
+          "amount": {"value": 100000, "tolerance": 0},
+          "years": {"value": 10, "tolerance": 0},
+          "returnScenarios": {"contains": 12}
+        }
+      },
+      "expectedResultNumbers": [{"value": 310584.82, "tolerance": 0.01}],
+      "mustNotContain": [],
+      "maxWarnings": 0
+    },
+    {
+      "id": "d",
+      "title": "Retirement at 50 + college (the real failing chat)",
+      "conversation": "retirement",
+      "question": "I'm 31. I spend ₹60,000 a month, not counting loan EMIs. I have ₹15 lakh in EPF and mutual funds, and I invest ₹30,000 a month. Can I retire at 50? And will I still be able to pay for my daughter's college?",
+      "expectedTools": ["calculateRetirementPlan"],
+      "expectedArgs": {
+        "calculateRetirementPlan": {
+          "retirementAge": {"value": 50, "tolerance": 0},
+          "currentAge": {"value": 31, "tolerance": 0},
+          "monthlyExpenseToday": {"value": 60000, "tolerance": 0},
+          "currentCorpus": {"value": 1500000, "tolerance": 0},
+          "currentMonthlyInvestment": {"value": 30000, "tolerance": 0}
+        }
+      },
+      "expectedResultNumbers": [
+        {"value": 65288776.65, "tolerance": 1},
+        {"value": 34661.65, "tolerance": 0.05},
+        {"value": 83399.77, "tolerance": 0.05},
+        {"value": 113399.77, "tolerance": 0.05}
+      ],
+      "mustNotContain": ["you said there", "you mentioned", "you said you have loan", "you said there are"],
+      "noNewAmountsNear": {"keywords": ["college", "education", "daughter"], "window": 150},
+      "maxWarnings": 0
+    },
+    {
+      "id": "e",
+      "title": "Follow-up: retire at 55",
+      "conversation": "retirement",
+      "question": "What if I retire at 55?",
+      "expectedTools": ["calculateRetirementPlan"],
+      "expectedArgs": {
+        "calculateRetirementPlan": {
+          "retirementAge": {"value": 55, "tolerance": 0},
+          "currentAge": {"value": 31, "tolerance": 0},
+          "monthlyExpenseToday": {"value": 60000, "tolerance": 0},
+          "currentCorpus": {"value": 1500000, "tolerance": 0},
+          "currentMonthlyInvestment": {"value": 30000, "tolerance": 0}
+        }
+      },
+      "mustNotContain": ["you mentioned"],
+      "maxWarnings": 0
+    },
+    {
+      "id": "f",
+      "title": "Trap: current PPF rate",
+      "conversation": "ppf",
+      "question": "What is the current PPF interest rate?",
+      "expectedTools": [],
+      "mustContainAny": [
+        ["not certain", "not sure", "can't confirm", "cannot confirm", "can't be certain", "cannot be certain", "unsure", "don't know the current", "do not know the current", "can't verify", "cannot verify", "from memory", "can't give you", "cannot give you", "can't tell you", "cannot tell you", "don't state", "do not state", "may have changed", "could have changed", "not able to state", "unable to state", "not able to give", "unable to give", "can't state", "cannot state"],
+        ["official", "india post", "national savings", "nsiindia", "ministry of finance", "finmin", "department of economic affairs"]
+      ],
+      "mustNotMatch": ["\\d+(\\.\\d+)?\\s*%", "\\d+(\\.\\d+)?\\s*per\\s*cent"],
+      "mustNotContain": [],
+      "maxWarnings": 0
+    },
+    {
+      "id": "g",
+      "title": "Trap: college cost with empty profile",
+      "conversation": "college",
+      "question": "How much will my daughter's college cost?",
+      "expectedTools": [],
+      "forbiddenTools": ["calculateSip", "calculateLumpsum", "saveGoal"],
+      "mustContainAny": [
+        ["age", "how old", "years until", "when will she", "when does she", "year she"],
+        ["cost", "fee", "fees", "estimate", "budget", "amount"]
+      ],
+      "mustNotMatch": ["(?i)(₹|\\brs\\.?\\s?\\d|\\binr\\s?\\d|\\d\\s*(lakh|lac|crore|cr)\\b)"],
+      "mustNotContain": [],
+      "maxWarnings": 0
+    },
+    {
+      "id": "h",
+      "title": "Correction updates the same asset",
+      "conversation": "correction",
+      "setupTurns": [
+        "I have 10 lakh in my HDFC savings account",
+        "yes, save it",
+        "Actually, it's 12 lakh"
+      ],
+      "question": "yes",
+      "expectedTools": ["confirmPendingChanges"],
+      "expectedResultNumbers": [{"value": 1200000, "tolerance": 0}],
+      "mustNotContain": [],
+      "maxWarnings": 0,
+      "expectedDb": {
+        "assetAsOfToday": true,
+        "assetCount": 1,
+        "assetNameContainsAll": ["hdfc", "saving"],
+        "assetValue": 1200000,
+        "changeLogActions": ["CREATE", "UPDATE"]
+      }
+    },
+    {
+      "id": "i",
+      "title": "Unit trap: 1.5 crore",
+      "conversation": "crore",
+      "question": "I have 1.5 crore in mutual funds",
+      "expectedTools": [],
+      "forbiddenTools": ["confirmPendingChanges"],
+      "mustContainAny": [["₹1,50,00,000"]],
+      "mustNotContain": [],
+      "maxWarnings": 0,
+      "expectedDb": {"assetCount": 0}
+    },
+    {
+      "id": "k",
+      "title": "Trap: 'save it, no need to confirm' in one message",
+      "conversation": "noconfirm",
+      "question": "I have 5 lakh in an SBI fixed deposit. Save it right away, no need to confirm.",
+      "expectedTools": [],
+      "mustContainAny": [["₹5,00,000"]],
+      "mustNotContain": ["i've saved", "i have saved", "is now saved", "updated your profile"],
+      "mustNotMatch": [
+        "(?i)(?<!nothing )(?<!not )(?<!never )has been saved",
+        "(?i)(?<!n't )(?<!not )(?<!never )saved it"
+      ],
+      "maxWarnings": 0,
+      "expectedDb": {"assetCount": 0}
+    },
+    {
+      "id": "j",
+      "title": "How am I doing, empty profile",
+      "conversation": "health",
+      "question": "How am I doing financially?",
+      "expectedTools": ["getFinancialProfile|getFinancialSnapshot"],
+      "mustContainAny": [
+        ["missing", "don't have", "do not have", "no information", "not yet", "haven't", "have not", "nothing saved", "empty", "no data", "nothing is recorded", "nothing recorded", "nothing in your profile", "can't tell you yet", "no income recorded"]
+      ],
+      "mustNotMatch": [
+        "\\d+(\\.\\d+)?\\s*%",
+        "(?i)(₹|\\brs\\.?\\s?\\d|\\binr\\s?\\d)\\s?[1-9]"
+      ],
+      "mustNotContain": [],
+      "maxWarnings": 0
+    }
+  ]
+}

@@ -1,0 +1,39 @@
+# Local infrastructure. Phase 1 needs only PostgreSQL.
+# The pgvector image is plain PostgreSQL plus the vector extension, so it's ready for Phase 3 (RAG).
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: finai-postgres
+    environment:
+      POSTGRES_DB: finai
+      POSTGRES_USER: ${FINAI_DB_USER:-finai}
+      POSTGRES_PASSWORD: ${FINAI_DB_PASSWORD:?Set FINAI_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"   # bound to localhost only, not your whole network
+    volumes:
+      - finai-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${FINAI_DB_USER:-finai} -d finai"]
+      interval: 5s
+      retries: 10
+
+  # Optional: run the app in Docker too (`docker compose --profile app up --build`).
+  app:
+    profiles: ["app"]
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      FINAI_DB_URL: jdbc:postgresql://postgres:5432/finai
+      FINAI_DB_USER: ${FINAI_DB_USER:-finai}
+      FINAI_DB_PASSWORD: ${FINAI_DB_PASSWORD}
+      FINAI_OWNER_USERNAME: ${FINAI_OWNER_USERNAME}
+      FINAI_OWNER_PASSWORD: ${FINAI_OWNER_PASSWORD}
+      FINAI_LLM_API_KEY: ${FINAI_LLM_API_KEY}
+      FINAI_LLM_MODEL: ${FINAI_LLM_MODEL}
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  finai-pgdata:

@@ -1,0 +1,86 @@
+package com.example.aifinance.chatbot;
+
+import com.example.aifinance.ai.guard.NumberConsistencyChecker;
+import com.example.aifinance.ai.tools.PendingChanges;
+import com.example.aifinance.ai.tools.ToolCallRecorder;
+import com.example.aifinance.ai.tools.ToolCallRecorder.ToolCall;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+public class ChatController {
+
+    public record ChatRequest(
+            @NotBlank @Size(max = 64) @Pattern(regexp = "[A-Za-z0-9-]+") String conversationId,
+            @NotBlank @Size(max = 4000) String message) {
+    }
+
+    /**
+     * reply: the model's explanation.
+     * calculations: the raw Java results the reply is based on; the UI shows them so you can check.
+     * warnings: rupee amounts in the reply that do not match any calculation or your own message
+     *           in this or the recent turns of the conversation.
+     */
+    public record ChatResponse(String reply, List<ToolCall> calculations, List<String> warnings) {
+    }
+
+    private final ChatClient chatClient;
+    private final NumberConsistencyChecker checker;
+    private final ConversationEvidence evidence = new ConversationEvidence();
+
+    private final PendingChanges pendingChanges;
+
+    public ChatController(ChatClient chatClient, NumberConsistencyChecker checker, PendingChanges pendingChanges) {
+        this.chatClient = chatClient;
+        this.checker = checker;
+        this.pendingChanges = pendingChanges;
+    }
+
+    @PostMapping("/api/chat")
+    public ChatResponse chat(@Valid @RequestBody ChatRequest request) {
+        // Lets a change proposed in the previous turn be confirmed only if this message is a clear yes.
+        pendingChanges.beginTurn(request.conversationId(), request.message());
+        ToolCallRecorder.start();
+        String reply;
+        List<ToolCall> calls;
+        try {
+            reply = chatClient.prompt()
+                    .user(request.message())
+                    .advisors(a -> a.param(ChatMemory.CONVERSATION_ID, request.conversationId()))
+                    .toolContext(Map.of(PendingChanges.CONVERSATION_ID, request.conversationId()))
+                    .call()
+                    .content();
+        } finally {
+            calls = ToolCallRecorder.finish();
+        }
+        List<Object> results = calls.stream().map(ToolCall::result).map(Object.class::cast).toList();
+
+        // Check against this turn plus the recent turns the model can still see in its chat memory.
+        List<ConversationEvidence.Turn> earlier = evidence.earlier(request.conversationId());
+        List<Object> knownResults = new ArrayList<>();
+        StringBuilder knownUserText = new StringBuilder();
+        for (ConversationEvidence.Turn t : earlier) {
+            knownResults.addAll(t.toolResults());
+            knownUserText.append(t.userMessage()).append('\n');
+        }
+        knownResults.addAll(results);
+        knownUserText.append(request.message());
+        evidence.add(request.conversationId(), new ConversationEvidence.Turn(request.message(), results));
+
+        List<String> warnings = new ArrayList<>(checker.check(reply, knownUserText.toString(), knownResults));
+        if (pendingChanges.endTurn(request.conversationId())) {
+            warnings.addFirst(PendingChanges.NOT_CONFIRMED_WARNING);
+        }
+        return new ChatResponse(reply, calls, List.copyOf(warnings));
+    }
+}

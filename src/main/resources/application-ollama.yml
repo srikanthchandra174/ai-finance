@@ -1,0 +1,7 @@
+# Local models through Ollama's OpenAI-compatible endpoint. No API key is needed,
+# but the property must be non-empty, so put any text in FINAI_LLM_API_KEY.
+# Small local models are much weaker at tool calling; expect wrong or skipped tool calls.
+spring:
+  ai:
+    openai:
+      base-url: http://localhost:11434/v1

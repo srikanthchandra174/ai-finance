@@ -1,0 +1,49 @@
+spring:
+  application:
+    name: ai-finance
+  config:
+    # Local secrets live in .env (git-ignored). Real environment variables override it.
+    import: optional:file:.env[.properties]
+  datasource:
+    url: ${FINAI_DB_URL:jdbc:postgresql://localhost:5432/finai}
+    username: ${FINAI_DB_USER:finai}
+    password: ${FINAI_DB_PASSWORD}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate          # Flyway owns the schema; Hibernate only checks it matches
+  flyway:
+    enabled: true
+  ai:
+    openai:
+      api-key: ${FINAI_LLM_API_KEY}
+      # base-url is not set here, so the OpenAI default is used.
+      # Other providers: run with the 'gemini' or 'ollama' Spring profile (see README).
+      chat:
+        model: ${FINAI_LLM_MODEL}
+        # Temperature is not set: some newer models only accept their default value.
+
+server:
+  port: 8080
+  error:
+    include-message: never
+    include-stacktrace: never
+  servlet:
+    session:
+      timeout: 30m
+      cookie:
+        http-only: true
+        same-site: strict
+
+finai:
+  owner:
+    username: ${FINAI_OWNER_USERNAME:owner}
+    password: ${FINAI_OWNER_PASSWORD}
+
+logging:
+  level:
+    root: INFO
+    # Never enable DEBUG on these: they can log SQL parameters and prompts containing your finances.
+    org.hibernate.SQL: WARN
+    org.hibernate.orm.jdbc.bind: WARN
+    org.springframework.ai: WARN

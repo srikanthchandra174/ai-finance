@@ -1,0 +1,51 @@
+### Sample profile entries (IntelliJ HTTP client / VS Code REST Client).
+### Log in at http://localhost:8080 first; these calls need the session cookie and the CSRF token
+### from GET /api/csrf in the X-CSRF-TOKEN header. Use FAKE numbers here, not your real ones.
+
+GET http://localhost:8080/api/csrf
+
+###
+PUT http://localhost:8080/api/profile/user
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{ "displayName": "Test User", "dateOfBirth": "1995-01-15", "dependents": 2, "riskProfile": "MODERATE" }
+
+###
+PUT http://localhost:8080/api/profile/incomes
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{ "name": "Salary", "amount": 120000, "frequency": "MONTHLY", "postTax": true }
+
+###
+PUT http://localhost:8080/api/profile/expenses
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{ "name": "Rent", "category": "HOUSING", "amount": 25000, "frequency": "MONTHLY", "essential": true }
+
+###
+PUT http://localhost:8080/api/profile/assets
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{ "name": "Savings account", "type": "BANK_ACCOUNT", "currentValue": 400000 }
+
+###
+PUT http://localhost:8080/api/profile/liabilities
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{ "name": "Car loan", "type": "CAR_LOAN", "outstandingPrincipal": 500000, "annualInterestRate": 9.0,
+  "monthlyEmi": 12000, "remainingMonths": 48 }
+
+###
+GET http://localhost:8080/api/profile/snapshot
+
+### Calculator without the LLM: 30k/month for 20 years at 12% CAGR
+POST http://localhost:8080/api/calculations/sip
+Content-Type: application/json
+X-CSRF-TOKEN: {{csrf}}
+
+{ "monthlyAmount": 30000, "annualReturnPercent": 12, "months": 240, "annualStepUpPercent": 0, "inflationPercent": 6 }
