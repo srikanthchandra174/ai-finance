@@ -11,6 +11,7 @@ import com.example.aifinance.calculation.EmergencyFundCalculator;
 import com.example.aifinance.calculation.GoalCalculator;
 import com.example.aifinance.calculation.LoanCalculator;
 import com.example.aifinance.calculation.LumpsumCalculator;
+import com.example.aifinance.calculation.PrepayVsInvestCalculator;
 import com.example.aifinance.calculation.RetirementCalculator;
 import com.example.aifinance.calculation.SipCalculator;
 import com.example.aifinance.common.model.Enums.GoalType;
@@ -37,7 +38,7 @@ class GoalPlanToolTest {
     void setUp() {
         profile = mock(ProfileService.class);
         tools = new FinanceTools(profile, new SipCalculator(), new LumpsumCalculator(), new LoanCalculator(),
-                new RetirementCalculator(), new GoalCalculator(), new EmergencyFundCalculator(), null,
+                new RetirementCalculator(), new GoalCalculator(), new PrepayVsInvestCalculator(), new EmergencyFundCalculator(), null,
                 new PendingChanges());
     }
 

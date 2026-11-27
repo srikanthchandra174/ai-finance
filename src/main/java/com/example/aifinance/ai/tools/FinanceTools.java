@@ -8,6 +8,7 @@ import com.example.aifinance.calculation.LoanCalculator;
 import com.example.aifinance.calculation.LumpsumCalculator;
 import com.example.aifinance.calculation.Money;
 import com.example.aifinance.calculation.PaymentTiming;
+import com.example.aifinance.calculation.PrepayVsInvestCalculator;
 import com.example.aifinance.calculation.RateConvention;
 import com.example.aifinance.calculation.RetirementCalculator;
 import com.example.aifinance.calculation.SipCalculator;
@@ -69,13 +70,14 @@ public class FinanceTools {
     private final LoanCalculator loan;
     private final RetirementCalculator retirement;
     private final GoalCalculator goal;
+    private final PrepayVsInvestCalculator prepayVsInvest;
     private final EmergencyFundCalculator emergencyFund;
     private final Validator validator;
     private final PendingChanges pending;
 
     public FinanceTools(ProfileService profile, SipCalculator sip, LumpsumCalculator lumpsum, LoanCalculator loan,
-                        RetirementCalculator retirement, GoalCalculator goal, EmergencyFundCalculator emergencyFund,
-                        Validator validator, PendingChanges pending) {
+                        RetirementCalculator retirement, GoalCalculator goal, PrepayVsInvestCalculator prepayVsInvest,
+                        EmergencyFundCalculator emergencyFund, Validator validator, PendingChanges pending) {
         this.pending = pending;
         this.profile = profile;
         this.sip = sip;
@@ -83,6 +85,7 @@ public class FinanceTools {
         this.loan = loan;
         this.retirement = retirement;
         this.goal = goal;
+        this.prepayVsInvest = prepayVsInvest;
         this.emergencyFund = emergencyFund;
         this.validator = validator;
     }
@@ -208,6 +211,106 @@ public class FinanceTools {
                 l.getOutstandingPrincipal().doubleValue(), l.getAnnualInterestRate().doubleValue(),
                 l.getRemainingMonths(), extraMonthlyPayment == null ? 0 : extraMonthlyPayment, lump,
                 lump > 0 ? (lumpSumMonth == null ? 1 : lumpSumMonth) : 0, strategy)));
+    }
+
+    /** Prepay-or-invest comparison: per-scenario results plus the return at which the two options are equal. */
+    public record PrepayVsInvestComparison(@NumericEcho Map<String, String> inputsUsed,
+                                           List<Scenario<PrepayVsInvestCalculator.Result>> scenarios,
+                                           List<Range> summary,
+                                           // Investing wins only if it earns more than this a year; null if none.
+                                           BigDecimal breakEvenReturnPercent,
+                                           List<String> assumptions,
+                                           List<String> notes) {
+    }
+
+    @Tool(description = """
+            Compares prepaying a loan with investing the same money instead, across several investment return
+            scenarios: interest saved, months saved, wealth on the original loan end date under each option, which
+            option ends ahead and by how much, and the break-even return above which investing wins.
+            Use loanName for a loan saved in the profile, or pass outstandingPrincipal, loanInterestPercent and
+            remainingMonths. Give lumpSumAmount, extraMonthlyAmount, or both.""")
+    public PrepayVsInvestComparison comparePrepayVsInvest(
+            @ToolParam(description = "Name of a loan saved in the profile. Empty if the loan is not saved",
+                    required = false) String loanName,
+            @ToolParam(description = "One-time amount available now, in rupees. 0 if none", required = false)
+            Double lumpSumAmount,
+            @ToolParam(description = "Extra amount available every month, in rupees. 0 if none", required = false)
+            Double extraMonthlyAmount,
+            @ToolParam(description = "Outstanding principal in rupees. Empty = the saved loan's", required = false)
+            Double outstandingPrincipal,
+            @ToolParam(description = "Loan interest rate in percent a year. Empty = the saved loan's", required = false)
+            Double loanInterestPercent,
+            @ToolParam(description = "Months left on the loan. Empty = the saved loan's", required = false)
+            Integer remainingMonths,
+            @ToolParam(description = "Investment return scenarios in percent. Default 8, 10, 12", required = false)
+            List<Double> returnScenarios) {
+        Map<String, String> used = new LinkedHashMap<>();
+        Liability saved = null;
+        if (loanName != null && !loanName.isBlank()) {
+            List<Liability> loans = profile.profile().liabilities();
+            saved = loans.stream().filter(l -> l.getName().equalsIgnoreCase(loanName.trim())).findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("No loan named '" + loanName + "' in the profile. "
+                            + "Saved loans: " + loans.stream().map(Liability::getName).toList()
+                            + ". Ask the user which loan they mean, or for its balance, rate and months left."));
+            used.put("loan", "profile: " + saved.getName());
+        }
+        double principal = pick(outstandingPrincipal, saved == null ? null : saved.getOutstandingPrincipal(),
+                "outstandingPrincipal", "the outstanding loan balance", used);
+        double rate = pick(loanInterestPercent, saved == null ? null : saved.getAnnualInterestRate(),
+                "loanInterestPercent", "the loan's interest rate", used);
+        Integer storedMonths = saved == null ? null : saved.getRemainingMonths();
+        double months = pick(remainingMonths == null ? null : remainingMonths.doubleValue(),
+                storedMonths == null || storedMonths == 0 ? null : BigDecimal.valueOf(storedMonths),
+                "remainingMonths", "how many months are left on the loan", used);
+        double lump = orDefault(lumpSumAmount, 0.0, "lumpSumAmount", used);
+        double extra = orDefault(extraMonthlyAmount, 0.0, "extraMonthlyAmount", used);
+
+        List<Scenario<PrepayVsInvestCalculator.Result>> out = new ArrayList<>();
+        PrepayVsInvestCalculator.Input first = null;
+        for (double r : scenarios(returnScenarios, used)) {
+            var in = new PrepayVsInvestCalculator.Input(principal, rate, (int) months, lump, extra, r,
+                    RateConvention.EFFECTIVE_ANNUAL);
+            first = first == null ? in : first;
+            out.add(new Scenario<>(label(r), r, prepayVsInvest.calculate(in)));
+        }
+        List<String> notes = new ArrayList<>(List.of(
+                "investingAdvantage is positive when investing ends ahead and negative when prepaying does; "
+                        + "advantageOfBetterOption is the same gap as a positive amount, with betterOption "
+                        + "naming the winner. Quote these; never subtract the wealth figures yourself.",
+                "Prepaying gives a certain saving; investing gives an uncertain return. If the break-even "
+                        + "return is close to the scenarios, say the choice is a close call.",
+                "Interest saved and months saved do not depend on the investment return."));
+        BigDecimal computedEmi = out.get(0).result().emi();
+        if (saved != null && saved.getMonthlyEmi() != null && saved.getMonthlyEmi().signum() > 0
+                && computedEmi.subtract(saved.getMonthlyEmi()).abs()
+                        .compareTo(saved.getMonthlyEmi().multiply(new BigDecimal("0.01"))) > 0) {
+            notes.add("The EMI implied by the balance, rate and months left (emi in the results) differs by more than "
+                    + "1% from the EMI saved for this loan. Tell the user the comparison uses the implied EMI and "
+                    + "that one of the saved loan details may be out of date.");
+        }
+        return ToolCallRecorder.record("comparePrepayVsInvest", new PrepayVsInvestComparison(used, out,
+                summarize(out, Map.of(
+                        "investingAdvantage", PrepayVsInvestCalculator.Result::investingAdvantage,
+                        "wealthAtLoanEndIfPrepay", PrepayVsInvestCalculator.Result::wealthAtLoanEndIfPrepay,
+                        "wealthAtLoanEndIfInvest", PrepayVsInvestCalculator.Result::wealthAtLoanEndIfInvest,
+                        "interestSavedByPrepaying", PrepayVsInvestCalculator.Result::interestSavedByPrepaying)),
+                prepayVsInvest.breakEvenReturnPercent(first), prepayVsInvest.assumptions(first),
+                List.copyOf(notes)));
+    }
+
+    /** A value from the user, else from the saved item, else ask: the model must not guess loan details. */
+    private static double pick(Double fromUser, BigDecimal fromProfile, String name, String what,
+                               Map<String, String> used) {
+        if (fromUser != null) {
+            used.put(name, "user: " + fromUser);
+            return fromUser;
+        }
+        if (fromProfile != null) {
+            used.put(name, "profile loan: " + fromProfile.stripTrailingZeros().toPlainString());
+            return fromProfile.doubleValue();
+        }
+        throw new IllegalArgumentException("Unknown: " + what + ". Ask the user for it, or for the name of a saved "
+                + "loan. Do not guess it.");
     }
 
     @Tool(description = """

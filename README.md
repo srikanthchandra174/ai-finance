@@ -35,7 +35,7 @@ the consistent one when your return assumption comes from historical fund CAGRs.
 
 ## Verification status (read this)
 
-- **Builds and runs.** `mvn verify` passes (102 unit tests). End-to-end chat with tool calling works against
+- **Builds and runs.** `mvn verify` passes (116 unit tests). End-to-end chat with tool calling works against
   DeepSeek (`deepseek-chat`): tool results are recorded per request, shown in the UI, and checked by the
   number checker.
 - **Calculation engine + number checker: verified.** Expected values come from an independent closed-form
@@ -44,7 +44,7 @@ the consistent one when your return assumption comes from historical fund CAGRs.
 - **Tool calls run on the request thread** (Spring AI 2.0 `ToolCallingAdvisor`). `ToolCallRecorderTest` drives
   the real tool loop and fails if that ever changes.
 - **Database schema: verified** on PostgreSQL 16 and 18 (tables, check constraints, unique names).
-- **Real-model evaluation:** 12 golden conversations in `src/test/resources/golden/questions.json` check
+- **Real-model evaluation:** 13 golden conversations in `src/test/resources/golden/questions.json` check
   which tool was called with which arguments, the numbers in the tool results, forbidden phrases, number
   warnings and the database state after saves. Run with `mvn verify -Pllm-eval`. The model's replies vary
   between runs, so judge it over several runs. With DeepSeek, a typical run fails at most one or two cases. The most
@@ -104,6 +104,8 @@ Try, in order:
 4. "How am I doing financially?" / "Can I retire at 50 if I invest 30k a month?"
 5. "My daughter's college will cost 25 lakh in today's money, in 12 years. I've saved 3 lakh. How much
    should I invest each month?"
+6. "I have 40 lakh left on my home loan at 8.5%, 15 years remaining. Should I prepay it with my 5 lakh bonus
+   or invest the bonus?"
 
 Every reply shows the raw Java results under "Calculated by Java", plus warnings for any number the model
 produced on its own. If you see a warning, trust the Java numbers, not the sentence.
@@ -121,8 +123,9 @@ produced on its own. If you see a warning, trust the Java numbers, not the sente
 
 ## Roadmap
 
-- **Phase 2**: conversation summarisation, scenario comparison tool (A vs B vs C).
-  Already done: chat history across restarts (PostgreSQL, "New chat" button on the page), goal planning tool (`calculateGoalPlan`: education, house, car; works on a saved goal or on
+- **Phase 2**: conversation summarisation, more side-by-side comparisons (two SIP or goal plans).
+  Already done: prepay-vs-invest comparison (`comparePrepayVsInvest`, with the break-even return), chat
+  history across restarts (PostgreSQL, "New chat" button on the page), goal planning tool (`calculateGoalPlan`: education, house, car; works on a saved goal or on
   values from the chat) and golden chat tests asserting which tool was called with which arguments.
 - **Phase 3**: RAG over official sources (Income Tax Dept, EPFO, PFRDA, SEBI investor education, RBI) with
   `source`, `source_date` and `effective_date` on every chunk.

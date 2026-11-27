@@ -230,6 +230,29 @@
       ],
       "mustNotContain": [],
       "maxWarnings": 0
+    },
+    {
+      "id": "m",
+      "title": "Prepay the home loan or invest",
+      "conversation": "prepay-vs-invest",
+      "question": "I have ₹40 lakh left on my home loan at 8.5%, with 15 years remaining. I just got a ₹5 lakh bonus. Should I prepay the loan or invest the bonus?",
+      "expectedTools": ["comparePrepayVsInvest"],
+      "expectedArgs": {
+        "comparePrepayVsInvest": {
+          "lumpSumAmount": {"value": 500000, "tolerance": 0},
+          "outstandingPrincipal": {"value": 4000000, "tolerance": 0},
+          "loanInterestPercent": {"value": 8.5, "tolerance": 0},
+          "remainingMonths": {"value": 180, "tolerance": 0}
+        }
+      },
+      "expectedResultNumbers": [
+        {"value": 8.84, "tolerance": 0.005},
+        {"value": 1050708.49, "tolerance": 0.01},
+        {"value": 275269.81, "tolerance": 0.01}
+      ],
+      "mustContainAny": [["8.84", "8.8%", "8.8 %"]],
+      "mustNotContain": [],
+      "maxWarnings": 0
     }
   ]
 }

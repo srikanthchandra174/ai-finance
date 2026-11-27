@@ -31,6 +31,11 @@ public class CalculationConfig {
     }
 
     @Bean
+    PrepayVsInvestCalculator prepayVsInvestCalculator() {
+        return new PrepayVsInvestCalculator();
+    }
+
+    @Bean
     GoalCalculator goalCalculator() {
         return new GoalCalculator();
     }

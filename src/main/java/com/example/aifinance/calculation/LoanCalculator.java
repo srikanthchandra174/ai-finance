@@ -124,7 +124,7 @@ public class LoanCalculator {
                         "Interest rate stays fixed for the rest of the loan (floating rates will change this).",
                         "No prepayment penalty or charges (RBI bars these on floating-rate loans to individuals, "
                                 + "but check your loan agreement for fixed-rate loans).",
-                        "Does not compare against investing the same money instead; ask for that separately."));
+                        "Does not compare against investing the same money instead; comparePrepayVsInvest does that."));
     }
 
     private LoanOutcome simulate(double principal, double annualPercent, int months, double extraMonthly,
