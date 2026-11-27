@@ -22,14 +22,21 @@ public class LumpsumCalculator {
         }
     }
 
+    /**
+     * {@code estimatedGainsInTodaysRupees} is the inflation-adjusted gain (today's-rupees value minus the amount
+     * invested today); it can be negative when the return is below inflation. Provided so the model never
+     * subtracts the two itself.
+     */
     public record Result(BigDecimal futureValue, BigDecimal estimatedGains, BigDecimal futureValueInTodaysRupees,
-                         String futureValueReadable, List<String> assumptions) {
+                         BigDecimal estimatedGainsInTodaysRupees, String futureValueReadable,
+                         List<String> assumptions) {
     }
 
     public Result calculate(Input in) {
         double fv = futureValue(in.amount(), in.annualReturnPercent(), in.months(), in.rateConvention());
         double real = SipCalculator.deflate(fv, in.inflationPercent(), in.months());
-        return new Result(Money.of(fv), Money.of(fv - in.amount()), Money.of(real), Money.inr(fv), List.of(
+        return new Result(Money.of(fv), Money.of(fv - in.amount()), Money.of(real), Money.of(real - in.amount()),
+                Money.inr(fv), List.of(
                 String.format(java.util.Locale.ROOT, "Assumed return of %.2f%% a year (%s). Not guaranteed.",
                         in.annualReturnPercent(), SipCalculator.describe(in.rateConvention())),
                 String.format(java.util.Locale.ROOT, "Today's-rupees value uses %.2f%% annual inflation.",

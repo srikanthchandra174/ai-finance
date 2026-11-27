@@ -21,6 +21,11 @@ import org.springframework.stereotype.Component;
  * other than yes ("Actually, it's 12 lakh" is a correction, not a confirmation). A proposal not
  * confirmed in the very next turn expires.
  *
+ * <p>One exception to "propose in an earlier turn": if the model showed a preview without calling propose
+ * and proposes only once the user says yes, the proposal counts as approved when the reply the user said yes
+ * to contained the item's name and every value of the proposal exactly. The user still approved exactly what
+ * gets saved.
+ *
  * <p>In memory, like the chat memory. Bounded in the number of conversations. Never logged.
  */
 @Component
@@ -54,6 +59,9 @@ public class PendingChanges {
     private static final class Conversation {
         int turn;
         boolean userSaidYes;
+        /** The reply the user saw before writing the current message; null if unknown. */
+        String previousReply;
+        String lastReply;
         final Map<String, Pending> pending = new LinkedHashMap<>();
     }
 
@@ -69,6 +77,8 @@ public class PendingChanges {
         Conversation c = conversations.computeIfAbsent(conversationId, k -> new Conversation());
         c.turn++;
         c.userSaidYes = isClearYes(userMessage);
+        c.previousReply = c.lastReply;
+        c.lastReply = null;
         c.pending.values().removeIf(p -> p.proposedInTurn() < c.turn - 1);
     }
 
@@ -88,9 +98,49 @@ public class PendingChanges {
             Proposal p = previous.proposal();
             return new Proposal(p.entityType(), p.name(), p.action(), p.current(), p.proposed(), ALREADY_PROPOSED);
         }
+        // The model sometimes shows a preview without calling the propose tool, then proposes only after the
+        // user's "yes", which would make the user confirm twice (golden case h). Accept it as already approved
+        // only when the reply the user said yes to showed this item and every value in this proposal.
+        boolean previousIsLive = previous != null && previous.proposedInTurn() == c.turn - 1;
+        if (c.userSaidYes && !previousIsLive && shownIn(c.previousReply, proposal)) {
+            c.pending.put(key, new Pending(proposal, c.turn - 1, apply));
+            return new Proposal(proposal.entityType(), proposal.name(), proposal.action(), proposal.current(),
+                    proposal.proposed(), SHOWN_AND_APPROVED);
+        }
         // A newer proposal for the same item (a correction) replaces the old one.
         c.pending.put(key, new Pending(proposal, c.turn, apply));
         return proposal;
+    }
+
+    /** Status returned when the user's yes answers a preview the model showed without proposing it. */
+    static final String SHOWN_AND_APPROVED = "SHOWN AND APPROVED: your previous reply showed exactly these values "
+            + "and the user's current message is a clear yes. NOT SAVED YET: call confirmPendingChanges now to save "
+            + "it. Do not propose again.";
+
+    // "(12.00 lakh)" restates the amount before it; the model may round it differently, so it is not required.
+    private static final Pattern WORDS_AMOUNT = Pattern.compile("\\(\\d+(\\.\\d+)? (lakh|crore)\\)");
+    private static final Pattern NUMBER = Pattern.compile("₹-?\\d[\\d,]*(\\.\\d+)?|\\d+(\\.\\d+)?");
+
+    /**
+     * True if {@code reply} names the item and contains every number of the proposed value exactly as Java
+     * formats it ("₹12,00,000", "8.5"). Proposals without numbers (deletes) never match, and anything written
+     * differently falls back to the normal propose-then-confirm wait.
+     */
+    static boolean shownIn(String reply, Proposal proposal) {
+        if (reply == null || proposal.proposed() == null
+                || !reply.toLowerCase(Locale.ROOT).contains(proposal.name().trim().toLowerCase(Locale.ROOT))) {
+            return false;
+        }
+        var numbers = NUMBER.matcher(WORDS_AMOUNT.matcher(proposal.proposed()).replaceAll(""));
+        boolean any = false;
+        while (numbers.find()) {
+            any = true;
+            String n = numbers.group();
+            if (!Pattern.compile("(?<![\\d.,])" + Pattern.quote(n) + "(?![\\d]|[.,]\\d)").matcher(reply).find()) {
+                return false;
+            }
+        }
+        return any;
     }
 
     private static boolean samePreview(Proposal a, Proposal b) {
@@ -128,9 +178,13 @@ public class PendingChanges {
      * Called after the model has replied. If the user said a clear yes but a change they approved is still
      * pending (the model did not call confirm), keeps it confirmable for one more turn and returns true so the
      * caller can warn. The proposal is unchanged, so the next yes still applies exactly what the user saw.
+     * {@code reply} is what the user now sees; their next yes may approve a preview in it (see propose).
      */
-    public synchronized boolean endTurn(String conversationId) {
+    public synchronized boolean endTurn(String conversationId, String reply) {
         Conversation c = conversations.get(conversationId);
+        if (c != null) {
+            c.lastReply = reply;
+        }
         if (c == null || !c.userSaidYes) {
             return false;
         }

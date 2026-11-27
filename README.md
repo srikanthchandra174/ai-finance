@@ -21,10 +21,11 @@ Browser chat ──► ChatController ──► ChatClient (Spring AI) ──►
 |---|---|
 | LLM does arithmetic wrong | It never does. All numbers come from `calculation/` (plain Java, unit-tested). |
 | LLM mis-copies or invents a number | `NumberConsistencyChecker` flags every ₹ amount in the reply that doesn't match a tool result or your own message. The UI shows the raw Java results under each reply. |
-| "12 lakh" read as 12,000 | Write tools echo amounts in Indian format (`₹12,00,000 (12.00 lakh)`) and the prompt requires confirmation before saving. Every change goes to `profile_change_log`. |
+| "12 lakh" read as 12,000 | Save tools only *propose* a change and echo it in Indian format (`₹12,00,000 (12.00 lakh)`). Java holds it until your next message is a clear yes, so the model cannot save on its own. If the model claims "saved" while the change is still pending, the UI shows a warning. Every change goes to `profile_change_log`. |
 | Corrections create duplicates | Saves are upserts keyed by name (case-insensitive unique index), so "actually it's 12 lakh" updates the same row. |
 | False precision about the future | Return-based tools always run 3 scenarios (8/10/12% by default) and list every assumption and default used. |
-| Stale data | Assets and loans carry an `as_of_date`; values older than 90 days are flagged. |
+| Stale data | Assets and loans carry an `as_of_date` (always the day you saved it; the model cannot set it); values older than 90 days are flagged. |
+| LLM subtracts results itself ("₹95,000 less at 8%") | Tools return the derived figures directly: min/max and the best-vs-worst `difference` per scenario set, and the inflation-adjusted gain for lumpsums. |
 
 ### One honest note on "12%"
 `RateConvention.EFFECTIVE_ANNUAL` (default) treats 12% as a CAGR. Most online SIP calculators divide by 12
@@ -34,15 +35,22 @@ the consistent one when your return assumption comes from historical fund CAGRs.
 
 ## Verification status (read this)
 
-- **Calculation engine + number checker: verified.** 32 tests pass. Expected values come from an independent
-  closed-form implementation, and two match published figures (₹10L at 8.5% for 20 years = ₹8,678 EMI;
-  ₹10k SIP at 12% for 10 years = ₹23,23,391).
-- **Database schema: verified** on PostgreSQL 16 (tables, check constraints, unique names).
-- **Spring Boot / Spring AI wiring: written against the Spring AI 2.0.1 docs but NOT compiled** — the
-  environment it was written in could not download Maven dependencies. Expect possibly a few small fixes on
-  the first `mvn verify`. The likeliest spots: Spring AI 2.0 package names in `AiConfig`/`FinanceTools`,
-  and whether tool calls run on the request thread (if not, the calculation cards in the UI come back empty;
-  the chat still works).
+- **Builds and runs.** `mvn verify` passes (81 unit tests). End-to-end chat with tool calling works against
+  DeepSeek (`deepseek-chat`): tool results are recorded per request, shown in the UI, and checked by the
+  number checker.
+- **Calculation engine + number checker: verified.** Expected values come from an independent closed-form
+  implementation, and two match published figures (₹10L at 8.5% for 20 years = ₹8,678 EMI; ₹10k SIP at 12%
+  for 10 years = ₹23,23,391).
+- **Tool calls run on the request thread** (Spring AI 2.0 `ToolCallingAdvisor`). `ToolCallRecorderTest` drives
+  the real tool loop and fails if that ever changes.
+- **Database schema: verified** on PostgreSQL 16 and 18 (tables, check constraints, unique names).
+- **Real-model evaluation:** 11 golden conversations in `src/test/resources/golden/questions.json` check
+  which tool was called with which arguments, the numbers in the tool results, forbidden phrases, number
+  warnings and the database state after saves. Run with `mvn verify -Pllm-eval`. The model's replies vary
+  between runs, so judge it over several runs. With DeepSeek, a typical run passes 9–11 of 11. The most
+  common failure is the model skipping a step in the save flow (for example, showing a preview without
+  calling the propose tool). Java never saves without a confirmed proposal, but a correction can be left
+  unsaved, so always check the "Calculated by Java" panel.
 
 ## Stack decisions
 
@@ -63,12 +71,15 @@ the consistent one when your return assumption comes from historical fund CAGRs.
 
 1. **Java 21**: install Temurin 21 (adoptium.net). Check: `java -version`.
 2. **Maven 3.9+**: or use IntelliJ's bundled Maven.
-3. **Docker Desktop**: needed for PostgreSQL.
+3. **PostgreSQL**: Docker Desktop with the bundled compose file, or a local PostgreSQL install.
 4. **Config**: copy `.env.example` to `.env` and fill it in. Spring Boot reads `.env` directly.
 5. **Database**: `docker compose up -d postgres` (creates database `finai`, data kept in a Docker volume,
-   bound to localhost only). Flyway creates the tables on first app start.
+   bound to localhost only), or create a `finai` database on your local install and point `FINAI_DB_URL`
+   at it. Flyway creates the tables on first app start.
 6. **Run**: `mvn spring-boot:run`, then open http://localhost:8080 and log in with your owner credentials.
-7. **Tests**: `mvn test`.
+7. **Tests**: `mvn test`. Real-model evaluation: `mvn verify -Pllm-eval` (uses Testcontainers, so it needs
+   Docker; without Docker, add `-Deval.db.url=jdbc:postgresql://localhost:5432/finai_eval` to use a
+   throwaway database, which is wiped for every conversation).
 
 ### Choosing the LLM
 Set `FINAI_LLM_API_KEY` and `FINAI_LLM_MODEL` in `.env`. Model names change often — check the provider's
@@ -76,6 +87,8 @@ current list rather than trusting any name written here. Use a model with reliab
 
 - OpenAI: no profile needed.
 - Gemini: run with profile `gemini` (`mvn spring-boot:run -Dspring-boot.run.profiles=gemini`).
+- DeepSeek (tested): no profile needed; set `spring.ai.openai.base-url` to DeepSeek's API in `.env` and use
+  `deepseek-chat`.
 - Ollama: run with profile `ollama`. On a laptop without a GPU (i5, 16 GB), 7–8B models are slow and
   noticeably worse at tool calling. Fine for experiments, not for answers you rely on.
 - Claude: replace `spring-ai-starter-model-openai` with `spring-ai-starter-model-anthropic` and set
@@ -84,7 +97,7 @@ current list rather than trusting any name written here. Use a model with reliab
 ## Using it
 
 Try, in order:
-1. "I'm 31, married, one daughter, moderate risk." → it should ask to confirm, then save.
+1. "I'm 31, married, one daughter, moderate risk." → it shows a preview and saves only after you say yes.
 2. "My take-home salary is 1.5 lakh a month." / "Rent is 25k, groceries 15k, both essential."
 3. "I have 10 lakh in my HDFC savings account." → then "Actually, it's 12 lakh." → check
    `GET /api/profile/changes` shows an UPDATE, not a second asset.
@@ -104,7 +117,8 @@ produced on its own. If you see a warning, trust the Java numbers, not the sente
 ## Roadmap
 
 - **Phase 2**: JDBC chat memory, conversation summarisation, scenario comparison tool (A vs B vs C), goal
-  planning tool (education, house), golden chat tests asserting which tool was called with which arguments.
+  planning tool (education, house). Golden chat tests asserting which tool was called with which arguments
+  are already done (see Verification status).
 - **Phase 3**: RAG over official sources (Income Tax Dept, EPFO, PFRDA, SEBI investor education, RBI) with
   `source`, `source_date` and `effective_date` on every chunk.
 - **Phase 4**: Financial health score with transparent rules; insurance gap checks; rent vs buy; FIRE.

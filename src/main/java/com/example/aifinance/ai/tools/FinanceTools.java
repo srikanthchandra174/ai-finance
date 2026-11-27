@@ -165,7 +165,8 @@ public class FinanceTools {
         }
         return ToolCallRecorder.record("calculateLumpsum", new ScenarioSet<>(used, out, summarize(out, Map.of(
                 "futureValue", LumpsumCalculator.Result::futureValue,
-                "futureValueInTodaysRupees", LumpsumCalculator.Result::futureValueInTodaysRupees)), List.of()));
+                "futureValueInTodaysRupees", LumpsumCalculator.Result::futureValueInTodaysRupees,
+                "estimatedGainsInTodaysRupees", LumpsumCalculator.Result::estimatedGainsInTodaysRupees)), List.of()));
     }
 
     @Tool(description = "Calculates loan EMI, total interest and total payment. Use for a new or hypothetical loan.")

@@ -171,25 +171,98 @@ class PendingChangesTest {
         userSays("I have 10 lakh in my HDFC savings account");
         proposeHdfc(1_000_000);
         userSays("yes");
-        assertTrue(pending.endTurn(CONVERSATION)); // model did not confirm
+        assertTrue(pending.endTurn(CONVERSATION, null)); // model did not confirm
         verify(profile, never()).upsertAsset(any(), any());
 
         userSays("yes");
         tools.confirmPendingChanges(CTX);
         verify(profile).upsertAsset(any(), eq(ChangeSource.CHAT));
-        assertFalse(pending.endTurn(CONVERSATION));
+        assertFalse(pending.endTurn(CONVERSATION, null));
     }
 
     @Test
     void endTurnDoesNotFlagWhenTheUserDidNotSayYesOrTheSaveWentThrough() {
         userSays("I have 10 lakh in my HDFC savings account");
         proposeHdfc(1_000_000);
-        assertFalse(pending.endTurn(CONVERSATION)); // proposal turn, not a yes
+        assertFalse(pending.endTurn(CONVERSATION, null)); // proposal turn, not a yes
         userSays("Actually, it's 12 lakh");
-        assertFalse(pending.endTurn(CONVERSATION));
+        assertFalse(pending.endTurn(CONVERSATION, null));
         userSays("yes");
         assertThrows(IllegalStateException.class, () -> tools.confirmPendingChanges(CTX)); // 10 lakh expired
-        assertFalse(pending.endTurn(CONVERSATION));
+        assertFalse(pending.endTurn(CONVERSATION, null));
+    }
+
+    private static final String TEXT_ONLY_PREVIEW = """
+            Corrected preview, still not saved:
+            | Name | HDFC savings |
+            | Type | Bank account |
+            | Current value | ₹12,00,000 (12 lakh) |
+            Confirm and I'll save it.""";
+
+    @Test
+    void aYesToAPreviewTheModelOnlyWroteSavesWhatTheUserSaw() {
+        // Golden case h: on "Actually, it's 12 lakh" the model wrote this preview but called no tool,
+        // then proposed only after the user's yes. The user must not have to confirm twice.
+        userSays("Actually, it's 12 lakh");
+        pending.endTurn(CONVERSATION, TEXT_ONLY_PREVIEW);
+        userSays("yes");
+        var p = proposeHdfc(1_200_000);
+        assertEquals(PendingChanges.SHOWN_AND_APPROVED, p.status());
+
+        tools.confirmPendingChanges(CTX);
+        ArgumentCaptor<AssetRequest> saved = ArgumentCaptor.forClass(AssetRequest.class);
+        verify(profile).upsertAsset(saved.capture(), eq(ChangeSource.CHAT)); // exactly once
+        assertEquals(0, new BigDecimal("1200000").compareTo(saved.getValue().currentValue()));
+    }
+
+    @Test
+    void aYesDoesNotApproveAValueThePreviewDidNotShow() {
+        userSays("Actually, it's 12 lakh");
+        pending.endTurn(CONVERSATION, TEXT_ONLY_PREVIEW);
+        userSays("yes");
+        // ₹1,20,000 is not ₹12,00,000; ₹12,000 must not match inside "₹12,00,000" either.
+        assertTrue(proposeHdfc(120_000).status().startsWith("NOT SAVED"));
+        assertTrue(proposeHdfc(12_000).status().startsWith("NOT SAVED"));
+        assertThrows(IllegalStateException.class, () -> tools.confirmPendingChanges(CTX));
+        verify(profile, never()).upsertAsset(any(), any());
+    }
+
+    @Test
+    void aShownPreviewNeedsTheItemNameAndAClearYes() {
+        userSays("Actually, it's 12 lakh");
+        pending.endTurn(CONVERSATION, "Confirm: ₹12,00,000 (12 lakh) in your bank account?");
+        userSays("yes");
+        assertTrue(proposeHdfc(1_200_000).status().startsWith("NOT SAVED")); // name never shown
+
+        userSays("Actually, it's 12 lakh");
+        pending.endTurn(CONVERSATION, TEXT_ONLY_PREVIEW);
+        userSays("yes but make it 13");
+        assertTrue(proposeHdfc(1_200_000).status().startsWith("NOT SAVED")); // not a clear yes
+        verify(profile, never()).upsertAsset(any(), any());
+    }
+
+    @Test
+    void aShownPreviewOnlyCountsForTheVeryNextMessage() {
+        userSays("Actually, it's 12 lakh");
+        pending.endTurn(CONVERSATION, TEXT_ONLY_PREVIEW);
+        userSays("what is my net worth?");
+        pending.endTurn(CONVERSATION, "Your net worth is not set yet.");
+        userSays("yes");
+        assertTrue(proposeHdfc(1_200_000).status().startsWith("NOT SAVED"));
+        verify(profile, never()).upsertAsset(any(), any());
+    }
+
+    @Test
+    void shownInMatchesEveryNumberOfTheProposalExactly() {
+        var loan = new PendingChanges.Proposal("LOAN", "Home loan", "CREATE", null,
+                "HOME_LOAN outstanding ₹40,00,000 (40.00 lakh) at 8.5% a year, EMI ₹35,000, 180 months remaining",
+                "NOT SAVED");
+        String shown = "Home loan: ₹40,00,000 at 8.5% a year, EMI ₹35,000, 180 months remaining. Save it?";
+        assertTrue(PendingChanges.shownIn(shown, loan));
+        assertFalse(PendingChanges.shownIn(shown.replace("8.5%", "8.25%"), loan)); // different rate
+        assertFalse(PendingChanges.shownIn(shown.replace("180", "120"), loan));
+        var delete = new PendingChanges.Proposal("ASSET", "HDFC savings", "DELETE", "x", "delete", "NOT SAVED");
+        assertFalse(PendingChanges.shownIn("Delete HDFC savings?", delete)); // no values to match: never
     }
 
     @Test

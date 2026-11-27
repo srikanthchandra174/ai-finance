@@ -217,7 +217,16 @@ class ChatEvaluationIT {
             for (JsonNode keyword : near.get("keywords")) {
                 String k = keyword.asString().toLowerCase(Locale.ROOT);
                 for (int i = lower.indexOf(k); i >= 0; i = lower.indexOf(k, i + 1)) {
-                    String around = reply.substring(Math.max(0, i - window), Math.min(reply.length(), i + k.length() + window));
+                    // Widen to whole amounts so a window edge never cuts "₹6,52,88,777" into a fake "₹6,52,".
+                    int from = Math.max(0, i - window);
+                    int to = Math.min(reply.length(), i + k.length() + window);
+                    while (from > 0 && isAmountChar(reply.charAt(from - 1))) {
+                        from--;
+                    }
+                    while (to < reply.length() && isAmountChar(reply.charAt(to))) {
+                        to++;
+                    }
+                    String around = reply.substring(from, to);
                     for (String w : new NumberConsistencyChecker().check(around, said.toString(), results)) {
                         failures.add("new amount near \"" + k + "\": " + w);
                     }
@@ -236,8 +245,17 @@ class ChatEvaluationIT {
         }
     }
 
+    private static boolean isAmountChar(char ch) {
+        return Character.isDigit(ch) || ch == ',' || ch == '.' || ch == '₹';
+    }
+
     private static void checkArgument(String tool, String path, JsonNode actual, JsonNode spec, List<String> failures) {
         if (actual == null || actual.isNull() || actual.isMissingNode()) {
+            // allowMissing: the tool's default satisfies the spec (e.g. default scenarios 8/10/12 contain 12);
+            // pair it with expectedResultNumbers so the case still proves the right calculation ran.
+            if (spec.path("allowMissing").asBoolean(false)) {
+                return;
+            }
             failures.add(tool + "." + path + " missing (expected " + spec + ")");
             return;
         }

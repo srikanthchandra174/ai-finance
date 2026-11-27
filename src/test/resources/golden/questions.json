@@ -64,7 +64,7 @@
         "calculateLumpsum": {
           "amount": {"value": 100000, "tolerance": 0},
           "years": {"value": 10, "tolerance": 0},
-          "returnScenarios": {"contains": 12}
+          "returnScenarios": {"contains": 12, "allowMissing": true}
         }
       },
       "expectedResultNumbers": [{"value": 310584.82, "tolerance": 0.01}],
@@ -92,7 +92,8 @@
         {"value": 83399.77, "tolerance": 0.05},
         {"value": 113399.77, "tolerance": 0.05}
       ],
-      "mustNotContain": ["you said there", "you mentioned", "you said you have loan", "you said there are"],
+      "_note": "The question does mention loan EMIs, so \"you said there are EMIs\" is true; any other \"you said\"/\"you mentioned\" is not.",
+      "mustNotMatch": ["(?i)you (said|mentioned)(?!(\\s+[a-z]+){0,3}?\\s+emis?(?![a-z]))"],
       "noNewAmountsNear": {"keywords": ["college", "education", "daughter"], "window": 150},
       "maxWarnings": 0
     },

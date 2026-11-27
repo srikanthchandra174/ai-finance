@@ -19,7 +19,7 @@ Machine-specific setup (local DB install, LLM provider in use) lives in the git-
 - Config: copy `.env.example` to `.env` (read directly via `spring.config.import`). Required: `FINAI_DB_PASSWORD`, `FINAI_LLM_API_KEY`, `FINAI_LLM_MODEL`, `FINAI_OWNER_PASSWORD`.
 - `sample-data.http` holds sample API requests.
 
-No linter is configured. The README says the Spring Boot/Spring AI wiring was never compiled; that is outdated — it builds, starts, and an end-to-end chat with DeepSeek tool calling works (tool results are recorded and the number checker runs).
+No linter is configured.
 
 ## Architecture
 

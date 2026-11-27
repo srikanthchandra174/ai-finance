@@ -78,7 +78,7 @@ public class ChatController {
         evidence.add(request.conversationId(), new ConversationEvidence.Turn(request.message(), results));
 
         List<String> warnings = new ArrayList<>(checker.check(reply, knownUserText.toString(), knownResults));
-        if (pendingChanges.endTurn(request.conversationId())) {
+        if (pendingChanges.endTurn(request.conversationId(), reply)) {
             warnings.addFirst(PendingChanges.NOT_CONFIRMED_WARNING);
         }
         return new ChatResponse(reply, calls, List.copyOf(warnings));

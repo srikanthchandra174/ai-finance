@@ -11,6 +11,7 @@ import com.example.aifinance.calculation.LumpsumCalculator;
 import com.example.aifinance.calculation.RetirementCalculator;
 import com.example.aifinance.calculation.SipCalculator;
 import com.example.aifinance.profile.ProfileService;
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -70,5 +71,17 @@ class FinanceToolsSummaryTest {
         Range fv = byField(set.summary()).get("futureValue");
         assertEquals(94_692, fv.difference().doubleValue(), 1.0); // 3,10,585 - 2,15,892
         assertEquals("₹94,692", fv.differenceReadable());
+    }
+
+    @Test
+    void lumpsumReturnsTheRealGainSoTheModelNeverSubtractsIt() {
+        // Golden case c: the model wrote "real gain about ₹73,429" by subtracting 1,00,000 from ₹1,73,429.
+        var r = tools.calculateLumpsum(100_000, 10, List.of(12.0), null).scenarios().get(0).result();
+        assertEquals(173_429, r.futureValueInTodaysRupees().doubleValue(), 1.0);
+        assertEquals(0, r.futureValueInTodaysRupees().subtract(BigDecimal.valueOf(100_000))
+                .compareTo(r.estimatedGainsInTodaysRupees()));
+        // Below inflation the real gain is a loss, not clamped to zero.
+        var low = tools.calculateLumpsum(100_000, 10, List.of(4.0), null).scenarios().get(0).result();
+        assertTrue(low.estimatedGainsInTodaysRupees().signum() < 0);
     }
 }
