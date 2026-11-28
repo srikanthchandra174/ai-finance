@@ -43,6 +43,10 @@ finai:
     # Stored conversations with no activity for this many days are deleted (daily and at startup).
     # 0 keeps them forever. Only chat text is deleted, never the financial profile.
     retention-days: ${FINAI_CHAT_RETENTION_DAYS:90}
+    summary:
+      # Messages leaving the 20-message window are folded into a running summary with all amounts removed
+      # (one extra, background LLM call per turn once a conversation is longer than 10 turns).
+      enabled: ${FINAI_CHAT_SUMMARY_ENABLED:true}
 
 logging:
   level:

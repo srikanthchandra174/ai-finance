@@ -29,6 +29,7 @@ class ChatRetentionTest {
         assertEquals(4, retention.deleteInactive());
         verify(jdbc).update(eq(ChatRetention.DELETE_INACTIVE),
                 eq(Timestamp.from(Instant.parse("2026-08-29T10:00:00Z")))); // 90 days earlier
+        verify(jdbc).update(ChatRetention.DELETE_ORPHAN_SUMMARIES); // their summaries go too
     }
 
     @Test

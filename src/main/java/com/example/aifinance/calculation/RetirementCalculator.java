@@ -71,6 +71,44 @@ public class RetirementCalculator {
             List<String> assumptions) {
     }
 
+    /**
+     * Two retirement plans at the same assumed returns and inflation. Every gap is plan B minus plan A
+     * (negative when plan A is higher), so the model quotes it instead of subtracting the two plans itself.
+     */
+    public record Comparison(
+            Result planA,
+            Result planB,
+            int retirementAgeGap,
+            BigDecimal requiredCorpusGap,
+            BigDecimal projectedCorpusGap,
+            BigDecimal shortfallGap,
+            BigDecimal additionalMonthlyInvestmentNeededGap,
+            BigDecimal totalMonthlyInvestmentNeededGap,
+            // The plan that needs the smaller total monthly investment, and how much less it needs (positive).
+            PlanChoice lowerTotalMonthlyInvestment,
+            BigDecimal totalMonthlyInvestmentSaving,
+            String totalMonthlyInvestmentSavingReadable,
+            String requiredCorpusGapReadable,
+            String shortfallGapReadable) {
+    }
+
+    public Comparison compare(Input a, Input b) {
+        require(a.preRetirementReturnPercent() == b.preRetirementReturnPercent()
+                        && a.postRetirementReturnPercent() == b.postRetirementReturnPercent()
+                        && a.inflationPercent() == b.inflationPercent(),
+                "Both plans must use the same returns and inflation.");
+        Result ra = calculate(a);
+        Result rb = calculate(b);
+        BigDecimal required = rb.requiredCorpus().subtract(ra.requiredCorpus());
+        BigDecimal shortfall = rb.shortfall().subtract(ra.shortfall());
+        BigDecimal total = rb.totalMonthlyInvestmentNeeded().subtract(ra.totalMonthlyInvestmentNeeded());
+        return new Comparison(ra, rb, b.retirementAge() - a.retirementAge(), required,
+                rb.projectedCorpus().subtract(ra.projectedCorpus()), shortfall,
+                rb.additionalMonthlyInvestmentNeeded().subtract(ra.additionalMonthlyInvestmentNeeded()), total,
+                PlanChoice.smaller(total), total.abs(), Money.inr(total.abs().doubleValue()),
+                Money.inr(required.doubleValue()), Money.inr(shortfall.doubleValue()));
+    }
+
     public Result calculate(Input in) {
         int years = in.retirementAge() - in.currentAge();
         int retiredYears = in.lifeExpectancy() - in.retirementAge();

@@ -156,6 +156,62 @@ public class FinanceTools {
                         + "over shorter periods.")));
     }
 
+    @Tool(description = """
+            Compares two monthly SIP plans side by side across several assumed annual returns, e.g. '30,000 a month
+            for 20 years or 40,000 a month for 15 years?' or 'with a 10% yearly step-up or without?'. Returns both
+            projections and the gaps between them (plan B minus plan A), so never subtract the results yourself.
+            For two versions of a goal with a target, use calculateGoalPlan instead.""")
+    public ScenarioSet<SipCalculator.Comparison> compareSipPlans(
+            @ToolParam(description = "Plan A: monthly investment in rupees") double planAMonthlyAmount,
+            @ToolParam(description = "Plan A: number of years") int planAYears,
+            @ToolParam(description = "Plan B: monthly investment in rupees") double planBMonthlyAmount,
+            @ToolParam(description = "Plan B: number of years") int planBYears,
+            @ToolParam(description = "Plan A: yearly increase of the SIP in percent. Default 0", required = false)
+            Double planAAnnualStepUpPercent,
+            @ToolParam(description = "Plan B: yearly increase of the SIP in percent. Default 0", required = false)
+            Double planBAnnualStepUpPercent,
+            @ToolParam(description = "Annual return scenarios in percent, used for both plans. Default 8, 10, 12",
+                    required = false) List<Double> returnScenarios,
+            @ToolParam(description = "Inflation in percent for today's-value figures. Default 6", required = false)
+            Double inflationPercent) {
+        Map<String, String> used = new LinkedHashMap<>();
+        used.put("planAMonthlyAmount", "user: " + planAMonthlyAmount);
+        used.put("planAYears", "user: " + planAYears);
+        double stepA = orDefault(planAAnnualStepUpPercent, 0.0, "planAAnnualStepUpPercent", used);
+        used.put("planBMonthlyAmount", "user: " + planBMonthlyAmount);
+        used.put("planBYears", "user: " + planBYears);
+        double stepB = orDefault(planBAnnualStepUpPercent, 0.0, "planBAnnualStepUpPercent", used);
+        double inflation = orDefault(inflationPercent, DEFAULT_INFLATION, "inflationPercent", used);
+
+        List<Scenario<SipCalculator.Comparison>> out = new ArrayList<>();
+        for (double r : scenarios(returnScenarios, used)) {
+            out.add(new Scenario<>(label(r), r, sip.compare(
+                    new SipCalculator.Input(planAMonthlyAmount, r, planAYears * 12, stepA, inflation,
+                            RateConvention.EFFECTIVE_ANNUAL, PaymentTiming.BEGINNING_OF_MONTH),
+                    new SipCalculator.Input(planBMonthlyAmount, r, planBYears * 12, stepB, inflation,
+                            RateConvention.EFFECTIVE_ANNUAL, PaymentTiming.BEGINNING_OF_MONTH))));
+        }
+        List<String> notes = new ArrayList<>(List.of(
+                "Every *Gap field is plan B minus plan A: positive when plan B is higher, negative when plan A is. "
+                        + "monthlyAmountGap is the difference in the starting monthly amount. "
+                        + "higherInTodaysRupees names the plan that ends with more in today's rupees and "
+                        + "advantageInTodaysRupees says by how much. Quote these; never subtract the plans yourself.",
+                "Both plans use the same return in each scenario, so the gap comes from the amount, duration and "
+                        + "step-up, not from the return assumption.",
+                "Returns are assumptions based on long-run history, not guarantees."));
+        if (planAYears != planBYears) {
+            notes.add("The plans run for different numbers of years, so their futureValue figures are on different "
+                    + "dates. Compare them on futureValueInTodaysRupees, and say that the shorter plan frees up the "
+                    + "monthly amount earlier.");
+        }
+        return ToolCallRecorder.record("compareSipPlans", new ScenarioSet<>(used, out, summarize(out, Map.of(
+                "futureValueGap", SipCalculator.Comparison::futureValueGap,
+                "futureValueInTodaysRupeesGap", SipCalculator.Comparison::futureValueInTodaysRupeesGap,
+                "totalInvestedGap", SipCalculator.Comparison::totalInvestedGap,
+                "planAFutureValue", c -> c.planA().futureValue(),
+                "planBFutureValue", c -> c.planB().futureValue())), List.copyOf(notes)));
+    }
+
     @Tool(description = "Projects a one-time investment across several assumed annual returns. Amounts in rupees.")
     public ScenarioSet<LumpsumCalculator.Result> calculateLumpsum(
             @ToolParam(description = "Amount invested today in rupees") double amount,
@@ -336,8 +392,110 @@ public class FinanceTools {
             @ToolParam(description = "Yearly increase of the monthly investment in percent. Default 0", required = false)
             Double annualStepUpPercent) {
         Map<String, String> used = new LinkedHashMap<>();
-        ProfileView p = profile.profile();
+        RetirementBase base = retirementBase(currentAge, monthlyExpenseToday, currentCorpus, used);
+        used.put("currentMonthlyInvestment", "user: " + currentMonthlyInvestment);
+        used.put("retirementAge", "user: " + retirementAge);
+        RetirementAssumptions as = retirementAssumptions(lifeExpectancy, inflationPercent,
+                postRetirementReturnPercent, used);
+        double step = orDefault(annualStepUpPercent, 0.0, "annualStepUpPercent", used);
 
+        List<Scenario<RetirementCalculator.Result>> out = new ArrayList<>();
+        for (double r : scenarios(returnScenarios, used)) {
+            out.add(new Scenario<>(label(r), r, retirement.calculate(
+                    retirementInput(base, as, retirementAge, r, currentMonthlyInvestment, step))));
+        }
+        return ToolCallRecorder.record("calculateRetirementPlan", new ScenarioSet<>(used, out, summarize(out, Map.of(
+                "requiredCorpus", RetirementCalculator.Result::requiredCorpus,
+                "projectedCorpus", RetirementCalculator.Result::projectedCorpus,
+                "shortfall", RetirementCalculator.Result::shortfall,
+                "additionalMonthlyInvestmentNeeded", RetirementCalculator.Result::additionalMonthlyInvestmentNeeded,
+                "totalMonthlyInvestmentNeeded", RetirementCalculator.Result::totalMonthlyInvestmentNeeded)), List.of(
+                "additionalMonthlyInvestmentNeeded is ON TOP of the current monthly investment; "
+                        + "totalMonthlyInvestmentNeeded already includes it.",
+                "The result is very sensitive to the return and inflation assumptions; compare the scenarios.",
+                "Does not include employer pension, rental income or inheritance.")));
+    }
+
+    @Tool(description = """
+            Compares two retirement plans side by side across several pre-retirement return scenarios, e.g.
+            'retire at 50 or at 55?' or 'what if I invest 40,000 a month instead of 30,000?'. Each plan has its own
+            retirement age, monthly investment and step-up; age, spending, corpus and the other assumptions are
+            shared and taken from the profile where possible. Returns both plans and the gaps between them (plan B
+            minus plan A), so never subtract the plans yourself. Use it for any follow-up that compares a new
+            retirement age or investment with an earlier one.""")
+    public ScenarioSet<RetirementCalculator.Comparison> compareRetirementPlans(
+            @ToolParam(description = "Plan A: retirement age") int planARetirementAge,
+            @ToolParam(description = "Plan A: monthly investment toward retirement in rupees")
+            double planAMonthlyInvestment,
+            @ToolParam(description = "Plan B: retirement age") int planBRetirementAge,
+            @ToolParam(description = "Plan B: monthly investment toward retirement in rupees")
+            double planBMonthlyInvestment,
+            @ToolParam(description = "Plan A: yearly increase of the monthly investment in percent. Default 0",
+                    required = false) Double planAAnnualStepUpPercent,
+            @ToolParam(description = "Plan B: yearly increase of the monthly investment in percent. Default 0",
+                    required = false) Double planBAnnualStepUpPercent,
+            @ToolParam(description = "Current age. Leave empty to use date of birth from the profile", required = false)
+            Integer currentAge,
+            @ToolParam(description = "Monthly household spending in today's rupees, excluding loan EMIs. "
+                    + "Empty = total expenses from the profile", required = false) Double monthlyExpenseToday,
+            @ToolParam(description = "Corpus already saved for retirement. Empty = EPF+PPF+NPS+mutual funds+stocks "
+                    + "from the profile", required = false) Double currentCorpus,
+            @ToolParam(description = "Age the money must last until. Default 85", required = false) Integer lifeExpectancy,
+            @ToolParam(description = "Inflation percent. Default 6", required = false) Double inflationPercent,
+            @ToolParam(description = "Return after retirement in percent. Default 7", required = false)
+            Double postRetirementReturnPercent,
+            @ToolParam(description = "Pre-retirement return scenarios in percent. Default 8, 10, 12", required = false)
+            List<Double> returnScenarios) {
+        Map<String, String> used = new LinkedHashMap<>();
+        RetirementBase base = retirementBase(currentAge, monthlyExpenseToday, currentCorpus, used);
+        used.put("planARetirementAge", "user: " + planARetirementAge);
+        used.put("planAMonthlyInvestment", "user: " + planAMonthlyInvestment);
+        double stepA = orDefault(planAAnnualStepUpPercent, 0.0, "planAAnnualStepUpPercent", used);
+        used.put("planBRetirementAge", "user: " + planBRetirementAge);
+        used.put("planBMonthlyInvestment", "user: " + planBMonthlyInvestment);
+        double stepB = orDefault(planBAnnualStepUpPercent, 0.0, "planBAnnualStepUpPercent", used);
+        RetirementAssumptions as = retirementAssumptions(lifeExpectancy, inflationPercent,
+                postRetirementReturnPercent, used);
+
+        List<Scenario<RetirementCalculator.Comparison>> out = new ArrayList<>();
+        for (double r : scenarios(returnScenarios, used)) {
+            out.add(new Scenario<>(label(r), r, retirement.compare(
+                    retirementInput(base, as, planARetirementAge, r, planAMonthlyInvestment, stepA),
+                    retirementInput(base, as, planBRetirementAge, r, planBMonthlyInvestment, stepB))));
+        }
+        List<String> notes = new ArrayList<>(List.of(
+                "Every *Gap field is plan B minus plan A: positive when plan B is higher, negative when plan A is. "
+                        + "lowerTotalMonthlyInvestment names the plan that needs less each month and "
+                        + "totalMonthlyInvestmentSaving says how much less. Quote these; never subtract the plans "
+                        + "yourself.",
+                "additionalMonthlyInvestmentNeeded is ON TOP of each plan's own monthly investment; "
+                        + "totalMonthlyInvestmentNeeded already includes it.",
+                "The result is very sensitive to the return and inflation assumptions; compare the scenarios."));
+        if (planARetirementAge != planBRetirementAge) {
+            notes.add("The plans retire at different ages, so requiredCorpus and projectedCorpus are in rupees of "
+                    + "different years and a later retirement needs fewer years of withdrawals. Compare the plans on "
+                    + "shortfall and totalMonthlyInvestmentNeeded, and say that the corpus figures are on "
+                    + "different dates.");
+        }
+        return ToolCallRecorder.record("compareRetirementPlans", new ScenarioSet<>(used, out, summarize(out, Map.of(
+                "requiredCorpusGap", RetirementCalculator.Comparison::requiredCorpusGap,
+                "shortfallGap", RetirementCalculator.Comparison::shortfallGap,
+                "totalMonthlyInvestmentNeededGap", RetirementCalculator.Comparison::totalMonthlyInvestmentNeededGap,
+                "planATotalMonthlyInvestmentNeeded", c -> c.planA().totalMonthlyInvestmentNeeded(),
+                "planBTotalMonthlyInvestmentNeeded", c -> c.planB().totalMonthlyInvestmentNeeded())),
+                List.copyOf(notes)));
+    }
+
+    private record RetirementBase(int age, double expense, double corpus) {
+    }
+
+    private record RetirementAssumptions(int lifeExpectancy, double inflation, double postReturn) {
+    }
+
+    /** Age, spending and corpus: from the user, else the profile, else ask. */
+    private RetirementBase retirementBase(Integer currentAge, Double monthlyExpenseToday, Double currentCorpus,
+                                          Map<String, String> used) {
+        ProfileView p = profile.profile();
         int age;
         if (currentAge != null) {
             age = currentAge;
@@ -372,29 +530,24 @@ public class FinanceTools {
             used.put("currentCorpus", "profile (EPF, PPF, NPS, mutual funds, stocks; assumes all of it is for "
                     + "retirement): " + corpus);
         }
-        used.put("currentMonthlyInvestment", "user: " + currentMonthlyInvestment);
-        used.put("retirementAge", "user: " + retirementAge);
+        return new RetirementBase(age, expense, corpus);
+    }
+
+    private static RetirementAssumptions retirementAssumptions(Integer lifeExpectancy, Double inflationPercent,
+                                                               Double postRetirementReturnPercent,
+                                                               Map<String, String> used) {
         int life = (int) orDefault(lifeExpectancy == null ? null : lifeExpectancy.doubleValue(), 85.0,
                 "lifeExpectancy", used);
         double inflation = orDefault(inflationPercent, DEFAULT_INFLATION, "inflationPercent", used);
         double post = orDefault(postRetirementReturnPercent, 7.0, "postRetirementReturnPercent", used);
-        double step = orDefault(annualStepUpPercent, 0.0, "annualStepUpPercent", used);
+        return new RetirementAssumptions(life, inflation, post);
+    }
 
-        List<Scenario<RetirementCalculator.Result>> out = new ArrayList<>();
-        for (double r : scenarios(returnScenarios, used)) {
-            out.add(new Scenario<>(label(r), r, retirement.calculate(new RetirementCalculator.Input(
-                    age, retirementAge, life, expense, inflation, r, post, corpus, currentMonthlyInvestment, step))));
-        }
-        return ToolCallRecorder.record("calculateRetirementPlan", new ScenarioSet<>(used, out, summarize(out, Map.of(
-                "requiredCorpus", RetirementCalculator.Result::requiredCorpus,
-                "projectedCorpus", RetirementCalculator.Result::projectedCorpus,
-                "shortfall", RetirementCalculator.Result::shortfall,
-                "additionalMonthlyInvestmentNeeded", RetirementCalculator.Result::additionalMonthlyInvestmentNeeded,
-                "totalMonthlyInvestmentNeeded", RetirementCalculator.Result::totalMonthlyInvestmentNeeded)), List.of(
-                "additionalMonthlyInvestmentNeeded is ON TOP of the current monthly investment; "
-                        + "totalMonthlyInvestmentNeeded already includes it.",
-                "The result is very sensitive to the return and inflation assumptions; compare the scenarios.",
-                "Does not include employer pension, rental income or inheritance.")));
+    private static RetirementCalculator.Input retirementInput(RetirementBase b, RetirementAssumptions as,
+                                                              int retirementAge, double preReturn,
+                                                              double monthlyInvestment, double stepUp) {
+        return new RetirementCalculator.Input(b.age(), retirementAge, as.lifeExpectancy(), b.expense(),
+                as.inflation(), preReturn, as.postReturn(), b.corpus(), monthlyInvestment, stepUp);
     }
 
     @Tool(description = """
@@ -421,67 +574,11 @@ public class FinanceTools {
             @ToolParam(description = "Yearly increase of the monthly investment in percent. Default 0", required = false)
             Double annualStepUpPercent) {
         Map<String, String> used = new LinkedHashMap<>();
-        FinancialGoal saved = null;
-        if (goalName != null && !goalName.isBlank()) {
-            List<FinancialGoal> goals = profile.profile().goals();
-            saved = goals.stream().filter(g -> g.getName().equalsIgnoreCase(goalName.trim())).findFirst()
-                    .orElseThrow(() -> new IllegalArgumentException("No goal named '" + goalName + "' in the profile. "
-                            + "Saved goals: " + goals.stream().map(FinancialGoal::getName).toList()
-                            + ". Ask the user which goal they mean, or for its target amount and years."));
-            used.put("goal", "profile: " + saved.getName());
-        }
-
-        double target;
-        if (targetAmountToday != null) {
-            target = targetAmountToday;
-            used.put("targetAmountToday", "user: " + target);
-        } else if (saved != null) {
-            target = saved.getTargetAmountToday().doubleValue();
-            used.put("targetAmountToday", "profile goal: " + target);
-        } else {
-            throw new IllegalArgumentException("The goal's cost is unknown. Ask the user what it would cost in "
-                    + "today's rupees. Do not suggest an amount.");
-        }
-
-        int months;
-        if (yearsToGoal != null) {
-            months = yearsToGoal * 12;
-            used.put("yearsToGoal", "user: " + yearsToGoal);
-        } else if (saved != null) {
-            months = (int) ChronoUnit.MONTHS.between(LocalDate.now(), saved.getTargetDate());
-            if (months < 1) {
-                throw new IllegalArgumentException("The saved target date " + saved.getTargetDate() + " for '"
-                        + saved.getName() + "' is less than a month away or has passed. Ask the user for a new date.");
-            }
-            used.put("monthsToGoal", "profile goal date " + saved.getTargetDate() + ": " + months + " months");
-        } else {
-            throw new IllegalArgumentException("The goal date is unknown. Ask the user in how many years the money "
-                    + "is needed.");
-        }
-
-        double already;
-        if (currentAmount != null) {
-            already = currentAmount;
-            used.put("currentAmount", "user: " + already);
-        } else if (saved != null) {
-            already = saved.getCurrentAmount().doubleValue();
-            used.put("currentAmount", "profile goal: " + already);
-        } else {
-            already = 0;
-            used.put("currentAmount", "default: 0 (nothing set aside yet)");
-        }
-
-        double inflation;
-        if (inflationPercent != null) {
-            inflation = inflationPercent;
-            used.put("inflationPercent", "user: " + inflation);
-        } else if (saved != null) {
-            inflation = saved.getInflationRate().doubleValue();
-            used.put("inflationPercent", "profile goal: " + inflation);
-        } else {
-            inflation = DEFAULT_INFLATION;
-            used.put("inflationPercent", "default: " + DEFAULT_INFLATION);
-        }
+        FinancialGoal saved = savedGoal(goalName, used);
+        double target = goalTarget(targetAmountToday, saved, "", used);
+        int months = goalMonths(yearsToGoal, saved, "", used);
+        double already = goalCurrentAmount(currentAmount, saved, "", used);
+        double inflation = goalInflation(inflationPercent, saved, used);
         double monthly = orDefault(currentMonthlyInvestment, 0.0, "currentMonthlyInvestment", used);
         double step = orDefault(annualStepUpPercent, 0.0, "annualStepUpPercent", used);
 
@@ -504,6 +601,173 @@ public class FinanceTools {
                         + "alternative to the additional monthly amount, not something to do as well.",
                 "For goals less than about 5 years away, a market fall just before the goal date can leave a gap; "
                         + "the scenarios do not show that risk.")));
+    }
+
+    @Tool(description = """
+            Compares two versions of one goal side by side across several return scenarios, e.g. 'buy the house in
+            5 years or in 7?', 'a 50 lakh or a 70 lakh house?', 'what if I use 5 lakh of my savings for it?'. Each
+            plan has its own cost in today's rupees, years to the goal and amount already set aside; anything left
+            empty comes from the saved goal (goalName) or is the same for both plans. Returns both plans and the
+            gaps between them (plan B minus plan A), so never subtract the plans yourself. Never guess a cost or
+            a date: ask the user.""")
+    public ScenarioSet<GoalCalculator.Comparison> compareGoalPlans(
+            @ToolParam(description = "Name of a goal saved in the profile. Empty for a goal that is not saved",
+                    required = false) String goalName,
+            @ToolParam(description = "Plan A: cost in TODAY's rupees. Empty = the saved goal's target",
+                    required = false) Double planATargetAmountToday,
+            @ToolParam(description = "Plan A: years until the money is needed. Empty = the saved goal's date",
+                    required = false) Integer planAYearsToGoal,
+            @ToolParam(description = "Plan B: cost in TODAY's rupees. Empty = the same as plan A",
+                    required = false) Double planBTargetAmountToday,
+            @ToolParam(description = "Plan B: years until the money is needed. Empty = the same as plan A",
+                    required = false) Integer planBYearsToGoal,
+            @ToolParam(description = "Plan A: money already set aside in rupees. Empty = the saved goal's amount, "
+                    + "or 0", required = false) Double planACurrentAmount,
+            @ToolParam(description = "Plan B: money already set aside in rupees. Empty = the same as plan A",
+                    required = false) Double planBCurrentAmount,
+            @ToolParam(description = "Amount already invested every month toward this goal in rupees, for both "
+                    + "plans. Default 0", required = false) Double currentMonthlyInvestment,
+            @ToolParam(description = "Yearly rise in the goal's cost in percent. Empty = the saved goal's rate, "
+                    + "or 6", required = false) Double inflationPercent,
+            @ToolParam(description = "Annual return scenarios in percent. Default 8, 10, 12", required = false)
+            List<Double> returnScenarios,
+            @ToolParam(description = "Yearly increase of the monthly investment in percent. Default 0", required = false)
+            Double annualStepUpPercent) {
+        Map<String, String> used = new LinkedHashMap<>();
+        FinancialGoal saved = savedGoal(goalName, used);
+        double targetA = goalTarget(planATargetAmountToday, saved, "planA", used);
+        int monthsA = goalMonths(planAYearsToGoal, saved, "planA", used);
+        double alreadyA = goalCurrentAmount(planACurrentAmount, saved, "planA", used);
+        double targetB = sameAsPlanA(planBTargetAmountToday, targetA, "planBTargetAmountToday", used);
+        int monthsB = planBYearsToGoal == null ? monthsA : planBYearsToGoal * 12;
+        if (planBYearsToGoal == null) {
+            used.put("planBYearsToGoal", "same as plan A");
+        } else {
+            used.put("planBYearsToGoal", "user: " + planBYearsToGoal);
+        }
+        double alreadyB = sameAsPlanA(planBCurrentAmount, alreadyA, "planBCurrentAmount", used);
+        double inflation = goalInflation(inflationPercent, saved, used);
+        double monthly = orDefault(currentMonthlyInvestment, 0.0, "currentMonthlyInvestment", used);
+        double step = orDefault(annualStepUpPercent, 0.0, "annualStepUpPercent", used);
+
+        List<Scenario<GoalCalculator.Comparison>> out = new ArrayList<>();
+        for (double r : scenarios(returnScenarios, used)) {
+            out.add(new Scenario<>(label(r), r, goal.compare(
+                    new GoalCalculator.Input(targetA, monthsA, inflation, r, alreadyA, monthly, step,
+                            RateConvention.EFFECTIVE_ANNUAL),
+                    new GoalCalculator.Input(targetB, monthsB, inflation, r, alreadyB, monthly, step,
+                            RateConvention.EFFECTIVE_ANNUAL))));
+        }
+        List<String> notes = new ArrayList<>(List.of(
+                "Every *Gap field is plan B minus plan A: positive when plan B is higher, negative when plan A is. "
+                        + "lowerTotalMonthlyInvestment names the plan that needs less each month and "
+                        + "totalMonthlyInvestmentSaving says how much less. Quote these; never subtract the plans "
+                        + "yourself.",
+                "additionalMonthlyInvestmentNeeded is ON TOP of the current monthly investment toward the goal; "
+                        + "oneTimeInvestmentNeededToday is an alternative to it, not something to do as well."));
+        if (monthsA != monthsB) {
+            notes.add("The plans have different goal dates, so targetAmountAtGoalDate is in rupees of different "
+                    + "years. A later date costs more in rupees but leaves more time to invest; compare the plans on "
+                    + "totalMonthlyInvestmentNeeded.");
+        }
+        return ToolCallRecorder.record("compareGoalPlans", new ScenarioSet<>(used, out, summarize(out, Map.of(
+                "targetAmountAtGoalDateGap", GoalCalculator.Comparison::targetAmountAtGoalDateGap,
+                "totalMonthlyInvestmentNeededGap", GoalCalculator.Comparison::totalMonthlyInvestmentNeededGap,
+                "oneTimeInvestmentNeededTodayGap", GoalCalculator.Comparison::oneTimeInvestmentNeededTodayGap,
+                "planATotalMonthlyInvestmentNeeded", c -> c.planA().totalMonthlyInvestmentNeeded(),
+                "planBTotalMonthlyInvestmentNeeded", c -> c.planB().totalMonthlyInvestmentNeeded())),
+                List.copyOf(notes)));
+    }
+
+    private FinancialGoal savedGoal(String goalName, Map<String, String> used) {
+        if (goalName == null || goalName.isBlank()) {
+            return null;
+        }
+        List<FinancialGoal> goals = profile.profile().goals();
+        FinancialGoal saved = goals.stream().filter(g -> g.getName().equalsIgnoreCase(goalName.trim())).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("No goal named '" + goalName + "' in the profile. "
+                        + "Saved goals: " + goals.stream().map(FinancialGoal::getName).toList()
+                        + ". Ask the user which goal they mean, or for its target amount and years."));
+        used.put("goal", "profile: " + saved.getName());
+        return saved;
+    }
+
+    /** "planA" + "TargetAmountToday" -> "planATargetAmountToday"; an empty prefix keeps "targetAmountToday". */
+    private static String key(String prefix, String name) {
+        return prefix.isEmpty() ? name : prefix + Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    }
+
+    private static double goalTarget(Double fromUser, FinancialGoal saved, String prefix, Map<String, String> used) {
+        String k = key(prefix, "targetAmountToday");
+        if (fromUser != null) {
+            used.put(k, "user: " + fromUser);
+            return fromUser;
+        }
+        if (saved != null) {
+            double target = saved.getTargetAmountToday().doubleValue();
+            used.put(k, "profile goal: " + target);
+            return target;
+        }
+        throw new IllegalArgumentException("The goal's cost is unknown. Ask the user what it would cost in "
+                + "today's rupees. Do not suggest an amount.");
+    }
+
+    private static int goalMonths(Integer yearsToGoal, FinancialGoal saved, String prefix, Map<String, String> used) {
+        if (yearsToGoal != null) {
+            used.put(key(prefix, "yearsToGoal"), "user: " + yearsToGoal);
+            return yearsToGoal * 12;
+        }
+        if (saved != null) {
+            int months = (int) ChronoUnit.MONTHS.between(LocalDate.now(), saved.getTargetDate());
+            if (months < 1) {
+                throw new IllegalArgumentException("The saved target date " + saved.getTargetDate() + " for '"
+                        + saved.getName() + "' is less than a month away or has passed. Ask the user for a new date.");
+            }
+            used.put(key(prefix, "monthsToGoal"), "profile goal date " + saved.getTargetDate() + ": " + months
+                    + " months");
+            return months;
+        }
+        throw new IllegalArgumentException("The goal date is unknown. Ask the user in how many years the money "
+                + "is needed.");
+    }
+
+    private static double goalCurrentAmount(Double fromUser, FinancialGoal saved, String prefix,
+                                            Map<String, String> used) {
+        String k = key(prefix, "currentAmount");
+        if (fromUser != null) {
+            used.put(k, "user: " + fromUser);
+            return fromUser;
+        }
+        if (saved != null) {
+            double already = saved.getCurrentAmount().doubleValue();
+            used.put(k, "profile goal: " + already);
+            return already;
+        }
+        used.put(k, "default: 0 (nothing set aside yet)");
+        return 0;
+    }
+
+    private static double goalInflation(Double fromUser, FinancialGoal saved, Map<String, String> used) {
+        if (fromUser != null) {
+            used.put("inflationPercent", "user: " + fromUser);
+            return fromUser;
+        }
+        if (saved != null) {
+            double inflation = saved.getInflationRate().doubleValue();
+            used.put("inflationPercent", "profile goal: " + inflation);
+            return inflation;
+        }
+        used.put("inflationPercent", "default: " + DEFAULT_INFLATION);
+        return DEFAULT_INFLATION;
+    }
+
+    private static double sameAsPlanA(Double fromUser, double planA, String name, Map<String, String> used) {
+        if (fromUser == null) {
+            used.put(name, "same as plan A");
+            return planA;
+        }
+        used.put(name, "user: " + fromUser);
+        return fromUser;
     }
 
     @Tool(description = "Checks the emergency fund using liquid assets and essential spending from the profile.")

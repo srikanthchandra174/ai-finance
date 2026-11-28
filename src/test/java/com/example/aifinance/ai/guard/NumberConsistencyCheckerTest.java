@@ -37,6 +37,17 @@ class NumberConsistencyCheckerTest {
         assertTrue(warnings.getFirst().startsWith("₹3.5 crore"));
     }
 
+    record FakeGap(BigDecimal futureValueGap) {
+    }
+
+    @Test
+    void aNegativeGapIsMatchedByItsSize() {
+        // Golden case n: plan B minus plan A was -35,88,661.93 and the reply said "₹35,88,662 less".
+        var gap = new FakeGap(new BigDecimal("-3588661.93"));
+        assertTrue(checker.check("Plan B ends ₹35,88,662 (35.89 lakh) less.", "compare", List.of(gap)).isEmpty());
+        assertEquals(1, checker.check("Plan B ends ₹45 lakh less.", "compare", List.of(gap)).size());
+    }
+
     @Test
     void acceptsNumbersTheUserStated() {
         String reply = "Got it, I've updated your savings to ₹12 lakh.";

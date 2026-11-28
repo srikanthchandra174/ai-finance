@@ -80,6 +80,49 @@ public class SipCalculator {
     }
 
     /**
+     * Two SIP plans at the same assumed return. Every gap is plan B minus plan A (negative when plan A is
+     * higher), so the model quotes it instead of subtracting the two results itself.
+     */
+    public record Comparison(
+            Result planA,
+            Result planB,
+            // Starting monthly amount of plan B minus plan A.
+            BigDecimal monthlyAmountGap,
+            BigDecimal totalInvestedGap,
+            BigDecimal futureValueGap,
+            BigDecimal futureValueInTodaysRupeesGap,
+            BigDecimal estimatedGainsGap,
+            // Which plan ends with more in today's rupees, and by how much (always positive).
+            PlanChoice higherInTodaysRupees,
+            BigDecimal advantageInTodaysRupees,
+            String advantageInTodaysRupeesReadable,
+            String futureValueGapReadable,
+            String totalInvestedGapReadable,
+            String monthlyAmountGapReadable) {
+    }
+
+    /**
+     * Compares two plans. Both should use the same return and inflation, so the gap comes from the plans
+     * themselves (amount, duration, step-up), not from the assumptions.
+     */
+    public Comparison compare(Input a, Input b) {
+        require(a.annualReturnPercent() == b.annualReturnPercent() && a.inflationPercent() == b.inflationPercent()
+                        && a.rateConvention() == b.rateConvention() && a.timing() == b.timing(),
+                "Both plans must use the same return, inflation and conventions.");
+        Result ra = calculate(a);
+        Result rb = calculate(b);
+        BigDecimal invested = rb.totalInvested().subtract(ra.totalInvested());
+        BigDecimal fv = rb.futureValue().subtract(ra.futureValue());
+        BigDecimal real = rb.futureValueInTodaysRupees().subtract(ra.futureValueInTodaysRupees());
+        BigDecimal gains = rb.estimatedGains().subtract(ra.estimatedGains());
+        PlanChoice higher = PlanChoice.larger(real);
+        BigDecimal monthly = Money.of(b.monthlyAmount()).subtract(Money.of(a.monthlyAmount()));
+        return new Comparison(ra, rb, monthly, invested, fv, real, gains, higher, real.abs(),
+                Money.inr(real.abs().doubleValue()), Money.inr(fv.doubleValue()), Money.inr(invested.doubleValue()),
+                Money.inr(monthly.doubleValue()));
+    }
+
+    /**
      * Starting monthly amount needed to reach {@code targetAmount}.
      * Because the future value is linear in the starting amount, the answer is exact:
      * required = target / FV(starting amount of 1).

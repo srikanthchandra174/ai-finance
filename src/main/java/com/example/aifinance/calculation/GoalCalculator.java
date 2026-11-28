@@ -71,6 +71,41 @@ public class GoalCalculator {
             List<String> assumptions) {
     }
 
+    /**
+     * Two versions of a goal (a different date, cost or amount already saved) at the same assumed return.
+     * Every gap is plan B minus plan A (negative when plan A is higher).
+     */
+    public record Comparison(
+            Result planA,
+            Result planB,
+            int monthsToGoalGap,
+            BigDecimal targetAmountAtGoalDateGap,
+            BigDecimal shortfallGap,
+            BigDecimal additionalMonthlyInvestmentNeededGap,
+            BigDecimal totalMonthlyInvestmentNeededGap,
+            BigDecimal oneTimeInvestmentNeededTodayGap,
+            // The plan that needs the smaller total monthly investment, and how much less it needs (positive).
+            PlanChoice lowerTotalMonthlyInvestment,
+            BigDecimal totalMonthlyInvestmentSaving,
+            String totalMonthlyInvestmentSavingReadable,
+            String targetAmountAtGoalDateGapReadable,
+            String oneTimeInvestmentNeededTodayGapReadable) {
+    }
+
+    public Comparison compare(Input a, Input b) {
+        require(a.annualReturnPercent() == b.annualReturnPercent() && a.rateConvention() == b.rateConvention(),
+                "Both plans must use the same return.");
+        Result ra = calculate(a);
+        Result rb = calculate(b);
+        BigDecimal target = rb.targetAmountAtGoalDate().subtract(ra.targetAmountAtGoalDate());
+        BigDecimal total = rb.totalMonthlyInvestmentNeeded().subtract(ra.totalMonthlyInvestmentNeeded());
+        BigDecimal oneTime = rb.oneTimeInvestmentNeededToday().subtract(ra.oneTimeInvestmentNeededToday());
+        return new Comparison(ra, rb, b.months() - a.months(), target, rb.shortfall().subtract(ra.shortfall()),
+                rb.additionalMonthlyInvestmentNeeded().subtract(ra.additionalMonthlyInvestmentNeeded()), total,
+                oneTime, PlanChoice.smaller(total), total.abs(), Money.inr(total.abs().doubleValue()),
+                Money.inr(target.doubleValue()), Money.inr(oneTime.doubleValue()));
+    }
+
     public Result calculate(Input in) {
         double years = in.months() / 12.0;
         double target = in.targetAmountToday() * Math.pow(1 + in.inflationPercent() / 100.0, years);

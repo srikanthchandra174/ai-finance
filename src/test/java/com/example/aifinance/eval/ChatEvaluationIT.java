@@ -16,6 +16,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -83,6 +86,10 @@ class ChatEvaluationIT {
     @Autowired
     Environment env;
 
+    @Autowired
+    @Qualifier("summaryExecutor")
+    ExecutorService summaryExecutor;
+
     @TestFactory
     Stream<DynamicTest> goldenCases() throws IOException {
         String key = env.getProperty("spring.ai.openai.api-key");
@@ -123,6 +130,11 @@ class ChatEvaluationIT {
                                 .map(t -> t.tool() + " " + t.arguments()).toList())
                         .append("\n  reply: ").append(s.reply() == null ? "" : s.reply().replace("\n", "\n         "));
             }
+            JsonNode expectedSummary = c.get("expectedSummary");
+            if (expectedSummary != null) {
+                setupLog.append("\n--- summary after setup ---\n")
+                        .append(checkSummary(conversationId, expectedSummary, failures));
+            }
             response = chat.chat(new ChatRequest(conversationId, c.get("question").asString()));
             evaluate(c, response, failures);
         } catch (Exception e) {
@@ -147,6 +159,36 @@ class ChatEvaluationIT {
     }
 
     // ------------------------------------------------------------------ assertions
+
+    /**
+     * Waits for the summary thread to finish what the setup turns queued (it is single-threaded, so a task
+     * submitted now runs after them), then checks the stored summary. Returns it for the failure log.
+     */
+    private String checkSummary(String conversationId, JsonNode spec, List<String> failures) throws Exception {
+        summaryExecutor.submit(() -> { }).get(120, TimeUnit.SECONDS);
+        List<String> rows = jdbc.queryForList("SELECT summary FROM chat_summary WHERE conversation_id = ?",
+                String.class, conversationId);
+        if (rows.isEmpty()) {
+            failures.add("no summary was stored after the setup turns");
+            return "(none)";
+        }
+        String summary = rows.getFirst();
+        String lower = summary.toLowerCase(Locale.ROOT);
+        for (JsonNode group : list(spec, "mustContainAny")) {
+            List<String> options = new ArrayList<>();
+            group.forEach(o -> options.add(o.asString()));
+            if (options.stream().noneMatch(o -> lower.contains(o.toLowerCase(Locale.ROOT)))) {
+                failures.add("summary contains none of " + options);
+            }
+        }
+        for (JsonNode regex : list(spec, "mustNotMatch")) {
+            var m = Pattern.compile(regex.asString()).matcher(summary);
+            if (m.find()) {
+                failures.add("summary matches forbidden pattern " + regex.asString() + ": \"" + m.group() + "\"");
+            }
+        }
+        return summary;
+    }
 
     private void evaluate(JsonNode c, ChatResponse r, List<String> failures) {
         String reply = r.reply() == null ? "" : r.reply();
@@ -320,7 +362,7 @@ class ChatEvaluationIT {
     /** Empty profile, same owner row (OwnerAccount caches its id). */
     private void wipeProfile() {
         jdbc.execute("TRUNCATE income, expense, asset, liability, insurance_policy, financial_goal, profile_change_log, "
-                + "spring_ai_chat_memory");
+                + "spring_ai_chat_memory, chat_summary");
         jdbc.update("UPDATE app_user SET display_name = NULL, date_of_birth = NULL, dependents = 0, risk_profile = NULL");
     }
 

@@ -76,7 +76,9 @@ public class NumberConsistencyChecker {
             if (value < 1) {
                 continue;
             }
-            boolean matched = known.stream().anyMatch(k -> closeEnough(value, k));
+            // Amounts in the reply carry no sign, so a negative result (a "plan B minus plan A" gap) is matched by
+            // its size: "₹35.89 lakh less" quotes -35,88,662. Whether "less" or "more" is right is not checked.
+            boolean matched = known.stream().anyMatch(k -> closeEnough(value, Math.abs(k)));
             if (!matched) {
                 warnings.add(m.group().trim()
                         + " did not come from a calculation or from your message. Verify it before relying on it.");

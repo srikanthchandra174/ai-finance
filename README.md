@@ -62,6 +62,7 @@ the consistent one when your return assumption comes from historical fund CAGRs.
 | Derived values (net worth, required SIP) are never stored | Can't go stale | Store and refresh | — |
 | OpenAI starter for every provider | One code path; Gemini/Ollama/DeepSeek expose OpenAI-compatible APIs | Provider-specific starters | Switch to the Anthropic starter for Claude |
 | Chat window (last 20 messages) stored in PostgreSQL | Conversations survive a restart; your real financial state is still read from the profile tables, never from chat history | In-memory window (lost on restart) | Done (Phase 2) |
+| Older messages folded into a running summary with all amounts removed | Long conversations keep their context (topics, decisions, preferences) without the summary ever becoming a source of numbers the checker cannot verify | Larger window; summary with figures | Done (Phase 2); `FINAI_CHAT_SUMMARY_ENABLED=false` turns it off |
 | Form login + session + CSRF on | Nothing secret in JavaScript; single owner | JWT / OAuth | Only if you add mobile clients |
 | Plain HTML chat page | Phase 1 is about correct answers, not UI | React | **Do not build the React dashboard yet** (Phase 5) |
 | No Redis | Nothing to cache yet; calculations take microseconds | Redis | **Do not add yet** |
@@ -124,8 +125,10 @@ produced on its own. If you see a warning, trust the Java numbers, not the sente
 
 ## Roadmap
 
-- **Phase 2**: conversation summarisation, more side-by-side comparisons (two SIP or goal plans).
-  Already done: prepay-vs-invest comparison (`comparePrepayVsInvest`, with the break-even return), chat
+- **Phase 2**: done. Conversation summarisation (messages leaving the 20-message window go into a running
+  summary in `chat_summary`, amounts and rates removed in Java), side-by-side comparisons of two SIP, retirement or goal plans (`compareSipPlans`,
+  `compareRetirementPlans`, `compareGoalPlans`; every gap is computed in Java, so the model never subtracts
+  two plans), prepay-vs-invest comparison (`comparePrepayVsInvest`, with the break-even return), chat
   history across restarts (PostgreSQL, "New chat" button on the page), goal planning tool (`calculateGoalPlan`: education, house, car; works on a saved goal or on
   values from the chat) and golden chat tests asserting which tool was called with which arguments.
 - **Phase 3**: RAG over official sources (Income Tax Dept, EPFO, PFRDA, SEBI investor education, RBI) with
