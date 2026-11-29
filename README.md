@@ -66,7 +66,7 @@ the consistent one when your return assumption comes from historical fund CAGRs.
 | Form login + session + CSRF on | Nothing secret in JavaScript; single owner | JWT / OAuth | Only if you add mobile clients |
 | Plain HTML chat page | Phase 1 is about correct answers, not UI | React | **Do not build the React dashboard yet** (Phase 5) |
 | No Redis | Nothing to cache yet; calculations take microseconds | Redis | **Do not add yet** |
-| No RAG | Tax/EPF/PPF rules need a sourced, dated knowledge base to be trustworthy | pgvector RAG | Phase 3 — until then the bot says it is unsure |
+| pgvector search over documents you add yourself | Tax/EPF/NPS rules need a sourced, dated knowledge base to be trustworthy | Automatic web fetching; Spring AI `VectorStore` (metadata as JSON, no required columns) | Done (Phase 3), off by default |
 
 ## Local setup (Windows)
 
@@ -95,6 +95,35 @@ current list rather than trusting any name written here. Use a model with reliab
 - Claude: replace `spring-ai-starter-model-openai` with `spring-ai-starter-model-anthropic` and set
   `spring.ai.anthropic.*`. No Java code changes, because everything depends on `ChatClient`.
 
+## Official sources (knowledge base)
+
+Off by default. Without it, or when nothing relevant is found, the bot says it is not certain about tax, EPF,
+NPS or regulation.
+
+1. In `.env` set `FINAI_KNOWLEDGE_ENABLED=true` and `FINAI_EMBEDDING_API_KEY` (an OpenAI key; it is used only
+   for embeddings, whatever provider answers the chat).
+2. Create a `knowledge/` folder in the project root (git-ignored). Put official documents in it as `.pdf`,
+   `.txt` or `.md`. Scanned PDFs need OCR first.
+3. Next to each document add `<file name>.properties`, for example `epf-withdrawal.pdf.properties`:
+
+   ```properties
+   source=EPFO
+   title=EPF partial withdrawal rules
+   url=https://www.epfindia.gov.in/...
+   source-date=2026-01-15
+   effective-date=2026-04-01
+   ```
+
+   `source` is `INCOME_TAX`, `EPFO`, `PFRDA`, `SEBI` or `RBI`, and `url` must be an https address on that
+   body's own site. `source-date` is when it was published; `effective-date` is when the rule starts to apply.
+   All five are required.
+4. Restart the app. The log shows how many files were indexed and why any were rejected. The index mirrors the
+   folder: changed files are re-indexed and removed files are dropped.
+
+Each passage returned to the model carries its source, both dates, URL and page; you can see them under
+"Calculated by Java". Amounts written in a passage are accepted by the number checker. Rates and percentages
+are not checked, so compare them with the passage. A superseded document stays searchable until you remove it.
+
 ## Using it
 
 Try, in order:
@@ -120,6 +149,8 @@ produced on its own. If you see a warning, trust the Java numbers, not the sente
   table, so it may contain amounts you typed. "Delete this chat" removes the current conversation for good;
   "New chat" keeps the old one. Conversations with no activity for 90 days are deleted automatically
   (`FINAI_CHAT_RETENTION_DAYS` in `.env`; 0 keeps them forever). Your financial profile is never deleted by this.
+- With the knowledge base on, the search topic the model writes is sent to OpenAI, with amounts and rates
+  removed in Java first. Your profile is not sent there. Document text is sent once, when indexed.
 - Test with fake numbers first. For real numbers, consider a separate login password and keep `.env` out of
   any cloud-synced folder.
 
@@ -131,8 +162,9 @@ produced on its own. If you see a warning, trust the Java numbers, not the sente
   two plans), prepay-vs-invest comparison (`comparePrepayVsInvest`, with the break-even return), chat
   history across restarts (PostgreSQL, "New chat" button on the page), goal planning tool (`calculateGoalPlan`: education, house, car; works on a saved goal or on
   values from the chat) and golden chat tests asserting which tool was called with which arguments.
-- **Phase 3**: RAG over official sources (Income Tax Dept, EPFO, PFRDA, SEBI investor education, RBI) with
-  `source`, `source_date` and `effective_date` on every chunk.
+- **Phase 3**: done. Search over official documents (Income Tax Dept, EPFO, PFRDA, SEBI, RBI) with `source`,
+  `source_date` and `effective_date` on every chunk. See "Official sources". PPF and other small-savings rates
+  are published by bodies not on that list.
 - **Phase 4**: Financial health score with transparent rules; insurance gap checks; rent vs buy; FIRE.
 - **Phase 5**: React + TypeScript dashboard.
 - **Phase 6**: Proactive insights. AWS (ECS Fargate, RDS, Secrets Manager) only if you need it off your laptop.

@@ -37,6 +37,10 @@ public class NumberConsistencyChecker {
 
     private static final Pattern BARE_NUMBER = Pattern.compile("\\d[\\d,]*(?:\\.\\d+)?");
 
+    // Grouped (1,50,000) or at least four digits, but not a year: how tables in documents write amounts.
+    private static final Pattern LARGE_FIGURE = Pattern.compile(
+            "\\b(?:\\d{1,3}(?:,\\d{2,3})+|(?!(?:19|20)\\d{2}\\b)\\d{4,})\\b");
+
     // A range whose unit is written once at the end: "₹2.20–3.72 crore", "₹2.20 to ₹3.72 crore".
     private static final Pattern RANGE_WITH_ONE_UNIT = Pattern.compile(
             "(₹|\\bRs\\.?|\\bINR)\\s?(\\d[\\d,]*(?:\\.\\d+)?)\\s*(?:–|—|-|\\bto\\b)\\s*(?:₹|\\bRs\\.?|\\bINR)?\\s?"
@@ -135,6 +139,19 @@ public class NumberConsistencyChecker {
         }
     }
 
+    /** Figures written as amounts in a quoted official document: see {@link QuotedSource}. */
+    private static void amountsInQuote(Object value, Set<Double> out) {
+        if (value instanceof String s) {
+            String text = expandRanges(s);
+            out.addAll(amountsIn(text, AMOUNT));
+            out.addAll(amountsIn(text, BARE_WITH_UNIT));
+            Matcher m = LARGE_FIGURE.matcher(text);
+            while (m.find()) {
+                out.add(Double.parseDouble(m.group().replace(",", "")));
+            }
+        }
+    }
+
     private static void collectNumbers(Object o, Set<Double> out, Map<Object, Boolean> seen) {
         if (o == null || seen.put(o, Boolean.TRUE) != null) {
             return;
@@ -150,7 +167,9 @@ public class NumberConsistencyChecker {
                         var accessor = rc.getAccessor();
                         accessor.trySetAccessible();
                         Object value = accessor.invoke(r);
-                        if (rc.isAnnotationPresent(NumericEcho.class)) {
+                        if (rc.isAnnotationPresent(QuotedSource.class)) {
+                            amountsInQuote(value, out);
+                        } else if (rc.isAnnotationPresent(NumericEcho.class)) {
                             numbersInText(value, out);
                         } else {
                             collectNumbers(value, out, seen);

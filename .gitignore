@@ -1,4 +1,5 @@
 target/
+/knowledge/
 .env
 *.log
 .idea/

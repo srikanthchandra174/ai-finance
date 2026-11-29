@@ -92,6 +92,12 @@
             <artifactId>spring-ai-model-chat-memory-repository-jdbc</artifactId>
         </dependency>
 
+        <!-- Knowledge base: PDFBox (through Spring AI's PDF reader) extracts text from official PDFs. -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-pdf-document-reader</artifactId>
+        </dependency>
+
         <!-- Tests -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

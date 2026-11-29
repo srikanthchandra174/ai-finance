@@ -50,7 +50,7 @@ import tools.jackson.databind.ObjectMapper;
  * relaxed to make a case pass; a failing case is a finding.
  */
 @Tag("llm")
-@SpringBootTest
+@SpringBootTest(properties = "finai.knowledge.enabled=false")
 class ChatEvaluationIT {
 
     private static final String LOCAL_DB = System.getProperty("eval.db.url");

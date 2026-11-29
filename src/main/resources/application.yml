@@ -22,6 +22,12 @@ spring:
       chat:
         model: ${FINAI_LLM_MODEL}
         # Temperature is not set: some newer models only accept their default value.
+      # Used only by the knowledge base. Its own url and key, so a chat provider set in base-url above
+      # (DeepSeek, Gemini, Ollama) neither receives the search queries nor shares its key.
+      embedding:
+        base-url: ${FINAI_EMBEDDING_BASE_URL:https://api.openai.com/v1}
+        api-key: ${FINAI_EMBEDDING_API_KEY:}
+        model: text-embedding-3-small   # 1536 dimensions, matching V4__knowledge_base.sql
 
 server:
   port: 8080
@@ -36,6 +42,12 @@ server:
         same-site: strict
 
 finai:
+  knowledge:
+    # Official-source search. Needs FINAI_EMBEDDING_API_KEY (OpenAI).
+    enabled: ${FINAI_KNOWLEDGE_ENABLED:false}
+    dir: ${FINAI_KNOWLEDGE_DIR:knowledge}
+    max-results: 5
+    min-score: 0.35  # cosine similarity below this is treated as "not covered"
   owner:
     username: ${FINAI_OWNER_USERNAME:owner}
     password: ${FINAI_OWNER_PASSWORD}

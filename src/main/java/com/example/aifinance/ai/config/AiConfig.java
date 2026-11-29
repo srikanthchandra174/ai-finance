@@ -6,6 +6,7 @@ import com.example.aifinance.ai.memory.ConversationSummaryAdvisor;
 import com.example.aifinance.ai.memory.JdbcConversationSummaryStore;
 import com.example.aifinance.ai.memory.SummarizingChatMemory;
 import com.example.aifinance.ai.tools.FinanceTools;
+import com.example.aifinance.ai.tools.KnowledgeTools;
 import com.example.aifinance.ai.tools.ToolCallRecorder;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -22,6 +23,7 @@ import org.springframework.ai.chat.memory.ChatMemoryRepository;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.chat.memory.repository.jdbc.JdbcChatMemoryRepository;
 import org.springframework.ai.chat.memory.repository.jdbc.PostgresChatMemoryRepositoryDialect;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -39,7 +41,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
  *       running summary with no amounts in it ({@code chat_summary}; {@code finai.chat.summary.enabled}).</li>
  *   <li>Financial memory: the PostgreSQL profile, reached only through tools. The model never
  *       "remembers" a balance from chat history; it reads the current value.</li>
- *   <li>Knowledge memory (RAG over pgvector): Phase 3. Not built yet.</li>
+ *   <li>Knowledge memory: dated passages from official sources in pgvector ({@code knowledge_chunk}), reached
+ *       only through the searchOfficialRules tool; off unless {@code finai.knowledge.enabled}.</li>
  * </ol>
  */
 @Configuration
@@ -95,6 +98,7 @@ public class AiConfig {
 
     @Bean
     ChatClient chatClient(ChatClient.Builder builder, ChatMemory chatMemory, FinanceTools tools,
+                          ObjectProvider<KnowledgeTools> knowledgeTools,
                           ConversationSummarizer summarizer,
                           @Value("${finai.chat.summary.enabled:true}") boolean summaries,
                           @Value("classpath:prompts/system-prompt.md") Resource systemPrompt) throws IOException {
@@ -103,10 +107,12 @@ public class AiConfig {
             advisors.add(new ConversationSummaryAdvisor(summarizer));
         }
         advisors.add(MessageChatMemoryAdvisor.builder(chatMemory).build());
+        List<Object> toolObjects = new ArrayList<>(List.of(tools));
+        knowledgeTools.ifAvailable(toolObjects::add);
         return builder
                 .defaultSystem(systemPrompt.getContentAsString(StandardCharsets.UTF_8))
                 .defaultAdvisors(advisors)
-                .defaultTools((Object[]) ToolCallRecorder.recordingCallbacks(tools))
+                .defaultTools((Object[]) ToolCallRecorder.recordingCallbacks(toolObjects.toArray()))
                 .build();
     }
 
