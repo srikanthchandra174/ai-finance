@@ -1,5 +1,10 @@
-package com.example.aifinance.calculation;
+package com.example.aifinance.controller;
 
+import com.example.aifinance.calculation.EmergencyFundCalculator;
+import com.example.aifinance.calculation.LoanCalculator;
+import com.example.aifinance.calculation.LumpsumCalculator;
+import com.example.aifinance.calculation.RetirementCalculator;
+import com.example.aifinance.calculation.SipCalculator;
 import java.util.List;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;

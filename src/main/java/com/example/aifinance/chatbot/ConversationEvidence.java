@@ -14,9 +14,9 @@ import java.util.Map;
  *
  * <p>In memory only, like the chat memory, and never logged. Bounded per conversation and in total.
  */
-class ConversationEvidence {
+public class ConversationEvidence {
 
-    record Turn(String userMessage, List<Object> toolResults) {
+    public record Turn(String userMessage, List<Object> toolResults) {
     }
 
     private static final int MAX_TURNS = 10;
@@ -29,16 +29,16 @@ class ConversationEvidence {
         }
     };
 
-    synchronized List<Turn> earlier(String conversationId) {
+    public synchronized List<Turn> earlier(String conversationId) {
         Deque<Turn> d = turns.get(conversationId);
         return d == null ? List.of() : List.copyOf(d);
     }
 
-    synchronized void forget(String conversationId) {
+    public synchronized void forget(String conversationId) {
         turns.remove(conversationId);
     }
 
-    synchronized void add(String conversationId, Turn turn) {
+    public synchronized void add(String conversationId, Turn turn) {
         Deque<Turn> d = turns.computeIfAbsent(conversationId, k -> new ArrayDeque<>());
         d.addLast(turn);
         while (d.size() > MAX_TURNS) {

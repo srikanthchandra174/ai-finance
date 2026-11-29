@@ -1,7 +1,9 @@
-package com.example.aifinance.profile;
+package com.example.aifinance.controller;
 
 import com.example.aifinance.calculation.FinancialSnapshotCalculator.Snapshot;
 import com.example.aifinance.common.model.Enums.ChangeSource;
+import com.example.aifinance.profile.ProfileChangeLog;
+import com.example.aifinance.profile.ProfileDtos;
 import com.example.aifinance.profile.ProfileDtos.AssetRequest;
 import com.example.aifinance.profile.ProfileDtos.ChangeResult;
 import com.example.aifinance.profile.ProfileDtos.ExpenseRequest;
@@ -11,6 +13,7 @@ import com.example.aifinance.profile.ProfileDtos.InsuranceRequest;
 import com.example.aifinance.profile.ProfileDtos.LiabilityRequest;
 import com.example.aifinance.profile.ProfileDtos.ProfileView;
 import com.example.aifinance.profile.ProfileDtos.UserProfileRequest;
+import com.example.aifinance.profile.ProfileService;
 import jakarta.validation.Valid;
 import java.util.List;
 import org.springframework.web.bind.annotation.DeleteMapping;

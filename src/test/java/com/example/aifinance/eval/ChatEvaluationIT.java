@@ -4,9 +4,9 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 import com.example.aifinance.ai.guard.NumberConsistencyChecker;
 import com.example.aifinance.ai.tools.ToolCallRecorder.ToolCall;
-import com.example.aifinance.chatbot.ChatController;
-import com.example.aifinance.chatbot.ChatController.ChatRequest;
-import com.example.aifinance.chatbot.ChatController.ChatResponse;
+import com.example.aifinance.controller.ChatController;
+import com.example.aifinance.controller.ChatController.ChatRequest;
+import com.example.aifinance.controller.ChatController.ChatResponse;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;

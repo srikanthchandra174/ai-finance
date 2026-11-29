@@ -1,10 +1,10 @@
-package com.example.aifinance.chatbot;
+package com.example.aifinance.controller;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.example.aifinance.ai.tools.PendingChanges;
-import com.example.aifinance.chatbot.ChatController.HistoryMessage;
+import com.example.aifinance.controller.ChatController.HistoryMessage;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.memory.ChatMemory;
